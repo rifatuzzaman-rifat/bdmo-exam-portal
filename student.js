@@ -1,8 +1,8 @@
-import { CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
+import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
 
 const T = {
   bn: {
-    title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', staff: 'স্বেচ্ছাসেবক', other: 'English',
+    title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
     sample: 'এটি নমুনা তথ্য। আসল আসন বিন্যাস এখনো দেওয়া হয়নি, তাই এই রুম ও সময় ব্যবহার করবে না।',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
     pick: 'আগে তোমার ক্যাটাগরি বেছে নাও।', bad: 'রোল নম্বরটি ঠিক নয়। প্রবেশপত্র দেখে আবার লেখো।',
@@ -14,7 +14,7 @@ const T = {
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
   en: {
-    title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', staff: 'Volunteers', other: 'বাংলা',
+    title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
     sample: 'This is sample data. The real seat plan is not here yet, so do not use these rooms or times.',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',
     pick: 'Choose your category first.', bad: 'That is not a roll number. Check your admit card and type it again.',
@@ -37,21 +37,6 @@ const num = (s) => (lang === 'bn' ? toBanglaDigits(s) : String(s));
 const catName = (c) => (lang === 'bn' ? CAT_NAME_BN : CAT_NAME)[c];
 const pickText = (en, bn) => (lang === 'bn' ? bn || en : en || bn);
 
-function clock(hm) {
-  const [h, m] = hm.split(':').map(Number), h12 = h % 12 || 12, mm = String(m).padStart(2, '0');
-  if (lang === 'en') return `${h12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
-  const part = h < 4 ? 'রাত' : h < 6 ? 'ভোর' : h < 12 ? 'সকাল' : h < 15 ? 'দুপুর' : h < 18 ? 'বিকাল' : h < 20 ? 'সন্ধ্যা' : 'রাত';
-  return `${part} ${toBanglaDigits(`${h12}:${mm}`)}`;
-}
-function day(iso) {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-').map(Number), w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  const en = [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']];
-  const bn = [['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'], ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর']];
-  const [days, months] = lang === 'bn' ? bn : en;
-  return `${days[w]}, ${num(d)} ${months[m - 1]} ${num(y)}`;
-}
-
 function render() {
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-t]').forEach((e) => { e.textContent = t()[e.dataset.t]; });
@@ -63,7 +48,7 @@ function render() {
   $('#sample').textContent = t().sample;
   if (plan) {
     const e = plan.event;
-    $('#event').innerHTML = `<p><b>${esc(pickText(e.name, e.nameBn))}</b></p><p>${esc(day(e.date))}</p>`;
+    $('#event').innerHTML = `<p><b>${esc(pickText(e.name, e.nameBn))}</b></p><p>${esc(day(e.date, lang))}</p>`;
   }
   $('#offline').textContent = failed && !plan ? '' : stale ? t().old : ready ? t().ready : '';
   show();
@@ -91,7 +76,7 @@ function show() {
     ${plan.sample ? `<p class="flag">${t().sampleTag}</p>` : ''}<p class="who">${catMark(cat)}<b>${catName(cat)}</b><span>${t().rollShort} ${num(roll)}</span></p>
     <div class="place"><div><p class="roomno"><small>${t().room}</small>${esc(r.room.name)}</p>
     <p class="where">${esc(pickText(r.room.where, r.room.whereBn))}</p></div>${stairs}</div>
-    <dl><div><dt>${t().time}</dt><dd>${time ? clock(time.start) + (time.end ? ` – ${clock(time.end)}` : '') : t().noTime}</dd></div>
+    <dl><div><dt>${t().time}</dt><dd>${time ? clock(time.start, lang) + (time.end ? ` – ${clock(time.end, lang)}` : '') : t().noTime}</dd></div>
     <div><dt>${t().venue}</dt><dd>${esc(pickText(e.venue, e.venueBn))}</dd></div></dl>${r.others.length ? `<p class="check">${t().check(catName(cat))}</p>` : ''}</div>`;
 }
 

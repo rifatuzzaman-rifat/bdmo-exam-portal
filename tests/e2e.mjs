@@ -45,7 +45,14 @@ const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth 
 try {
   // Student
   const s = await device('student', { live: false });
-  await s.page.goto(`${base}/index.html`);
+  await s.page.goto(`${base}/`); await has(s.page, '#event', '২ জানুয়ারি ২০২৭'); await s.shot('home-bn', { fullPage: true });
+  await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
+  if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 800 }); await s.shot('home-wide'); await s.page.setViewportSize({ width: 390, height: 844 }); }
+  await s.page.click('#lang');
+  for (const f of ['report.html', 'admin.html', 'seat.html']) {
+    await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`);
+    if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
+  }
   await has(s.page, '#sample', 'নমুনা');
   await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'ক্যাটাগরি বেছে');
   await s.page.click('.cat:has-text("প্রাইমারি")'); await has(s.page, '.roomno', 'S 401');
@@ -60,7 +67,7 @@ try {
   await s.page.fill('#roll', '114462'); await s.page.click('.cat:has-text("Primary")'); await s.page.click('.big');
   await has(s.page, '.roomno', 'S 401'); await has(s.page, '#offline', 'No internet');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 860 }); await s.shot('student-wide', { fullPage: true }); }
-  step('student lookup in Bangla and English, category switch, offline reload');
+  step('landing page links, student lookup in Bangla and English, category switch, offline reload');
 
   // Live sync
   const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');

@@ -1,10 +1,11 @@
 # BdMO exam portal
 
-A website for exam day. It has three pages:
+A website for exam day. The main address opens a landing page that links to the three working pages:
 
 | Page | Who uses it | What it does |
 |---|---|---|
-| `index.html` | Students | Category and roll number give the room, time and venue. Bangla first, with an English switch. |
+| `index.html` | Everyone | Landing page with links to the other three. |
+| `seat.html` | Students | Category and roll number give the room, time and venue. Bangla first, with an English switch. |
 | `report.html` | Volunteers | Seats, Sent, Returned and Present for each room, with notes. |
 | `admin.html` | Control room | Live counts, conflicts, seat plan, printing, CSV and backup files. |
 

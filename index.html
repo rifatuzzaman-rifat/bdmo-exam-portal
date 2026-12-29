@@ -4,46 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
-<title>BdMO seat finder</title>
+<title>BdMO exam portal</title>
 <meta name="theme-color" content="#006cce">
-<meta name="description" content="Find your BdMO exam room by category and roll number.">
+<meta name="description" content="Bangladesh Mathematical Olympiad exam day: seat finder, volunteer room report and control room.">
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/anek-bengali.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body class="student">
+<body class="student home">
 <header>
   <div class="bar top">
-    <div class="brand"><img src="logo.png" alt="Bangladesh Mathematical Olympiad" width="520" height="215"></div>
+    <div class="brand"><img src="logo.png" alt="Bangladesh Mathematical Olympiad" width="520" height="223"></div>
     <button id="lang" class="ghost" type="button" lang="en">English</button>
   </div>
   <div class="hero">
-  <div id="sample" class="banner warn" hidden></div>
   <div class="intro">
-    <h1 data-t="title">তোমার রুম কোথায়?</h1>
+    <h1 data-t="title">গণিত উৎসবে স্বাগতম</h1>
     <div id="event" class="event"></div>
   </div>
   <img class="school" src="school.svg" alt="" width="640" height="380">
   </div>
 </header>
 <main>
-  <form id="find" class="card" autocomplete="off">
-    <fieldset>
-      <legend data-t="category">তোমার ক্যাটাগরি</legend>
-      <div id="cats" class="cats"></div>
-    </fieldset>
-    <div>
-      <label for="roll" data-t="roll">রোল নম্বর</label>
-      <input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search">
-    </div>
-    <button class="primary big" data-t="go">রুম দেখাও</button>
-  </form>
-  <section id="result" aria-live="polite"></section>
-  <p id="offline" class="quiet"></p>
+  <nav class="doors">
+    <a class="door first" href="seat.html">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 16h52v11a6 6 0 0 0 0 11v11H6V38a6 6 0 0 0 0-11z" fill="#ffc02e"/><path d="M42 18v29" stroke="#3a2600" stroke-width="2.500" stroke-dasharray="3 4"/><path d="M15 27h19M15 37h12" stroke="#3a2600" stroke-width="4" stroke-linecap="round"/></svg>
+      <span><small data-t="s1">পরীক্ষার্থী</small><b data-t="s2">আমার রুম খুঁজি</b><em data-t="s3">ক্যাটাগরি আর রোল নম্বর দাও</em></span></a>
+    <a class="door" href="report.html">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="12" y="10" width="40" height="48" rx="5" fill="#5a12a6"/><rect x="17" y="17" width="30" height="36" rx="2" fill="#fff"/><rect x="23" y="5" width="18" height="11" rx="3" fill="#ffc02e"/><path d="M22 27l3 3 5-6M22 41l3 3 5-6" fill="none" stroke="#5a12a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 28h9M34 42h9" stroke="#a3c8ea" stroke-width="3.500" stroke-linecap="round"/></svg>
+      <span><b data-t="v2">স্বেচ্ছাসেবক</b><em data-t="v3">রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব</em></span></a>
+    <a class="door" href="admin.html">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="9" width="54" height="38" rx="5" fill="#0a3a75"/><rect x="10" y="14" width="44" height="28" rx="2" fill="#fff"/><path d="M17 37V29M26 37V22M35 37V26M44 37V19" stroke="#d8141f" stroke-width="5"/><path d="M24 57h16M32 47v10" stroke="#0a3a75" stroke-width="5" stroke-linecap="round"/></svg>
+      <span><b data-t="c2">কন্ট্রোল রুম</b><em data-t="c3">সব রুমের হিসাব ও আসন বিন্যাস</em></span></a>
+  </nav>
+  <p class="quiet" data-t="code">স্বেচ্ছাসেবক ও কন্ট্রোল রুমের জন্য অ্যাক্সেস কোড লাগবে।</p>
 </main>
-<footer><span data-t="help">সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।</span> <a href="report.html" data-t="staff">স্বেচ্ছাসেবক</a></footer>
-<script type="module" src="student.js"></script>
+<script type="module" src="home.js"></script>
 </body>
 </html>
