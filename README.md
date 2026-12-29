@@ -73,7 +73,7 @@ If a superadmin cannot sign in on the day: volunteers and the control room are n
    - CSV with `Room, Category, Roll` and one student on each line, or
    - the JSON format used in March 2026 (see `tests/plan-2026.json`).
 3. Press **Save plan**.
-4. **Superadmin > Publish seat plan to students**. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
+4. **Superadmin > Publish seat plan to students**. After the first time, **Save plan** by a superadmin publishes by itself. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
 6. Ask everyone to open their page once on good internet, until it says it is ready to work offline.
 7. Print the blank room sheets as a paper backup.

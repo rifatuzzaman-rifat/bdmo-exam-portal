@@ -1,6 +1,6 @@
 // VERSION is written by "npm run stamp". It changes whenever a site file changes,
 // which makes phones fetch the new files together.
-const VERSION = 'e3e8316a9e';
+const VERSION = '90609c5c9a';
 const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'help.js', 'styles.css', 'core.js', 'student.js', 'plan.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'icon-192.png'];
 const FONTS = ['fonts/anek-bengali.woff2', 'fonts/anek-latin.woff2'];
 const STAFF = ['help-desk.js', 'check-in.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'super.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];

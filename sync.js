@@ -78,8 +78,8 @@ export function createStore({ page }) {
     save(K.setup, s);
     if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); listenHelp(); beat(); }
   }
-  async function loadSitePlan() {
-    return (await getPlan()).plan;
+  async function loadSitePlan(update) {
+    return getPlan(update);
   }
 
   async function saveSetup(next) {
@@ -630,7 +630,7 @@ export function createStore({ page }) {
       try { if (saved) setup = cleanSetup(saved); } catch { /* fall through to the site plan */ }
       // Until the control room saves a plan, follow the one published with the site.
       if (!setup || setup.rev === 0) {
-        try { useSetup(await loadSitePlan()); } catch (e) { if (!setup) throw e; }
+        try { useSetup((await loadSitePlan()).plan); } catch (e) { if (!setup) throw e; }
       }
       notify();
       connect();

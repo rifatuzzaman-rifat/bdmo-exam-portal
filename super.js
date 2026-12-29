@@ -4,7 +4,7 @@ import { paint, saveBackup } from './room-editor.js';
 
 const KIND = { counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
 
-export function superDesk(el, store, { livePlan, published }) {
+export function superDesk(el, store, { livePlan, published, updateStudents }) {
   const s = store.superadmin;
   const form = {}; // what is typed, so that a redraw never loses it
   const notes = {}; // one answer under each card
@@ -33,7 +33,7 @@ export function superDesk(el, store, { livePlan, published }) {
     return `<div class="card"><h2>Student page</h2>
       <p class="banner ${same ? 'good' : 'warn'}">${same ? 'Students see the current seat plan.' : 'Students do not see the current seat plan yet.'}</p>
       ${button('publish', 'Publish seat plan to students')}${note('publish')}
-      <p class="quiet">Only rooms, rolls and exam times are published. When the plan is final, also save the student file under Print &amp; files and put it on GitHub, as a spare.</p>
+      <p class="quiet">After the first time, saving the plan under Rooms &amp; times publishes it too. Only rooms, rolls and exam times are published. When the plan is final, also save the student file under Print &amp; files and put it on GitHub, as a spare.</p>
       ${s.first ? `<details data-rules><summary>Set up publishing, one time</summary><p>In Firebase, open Realtime Database, create it in the United States in locked mode, open Rules, replace everything there with this, and press Publish.</p><pre>${esc(publishRules(s.id))}</pre><button data-su="copyrules">Copy the rules</button>${note('rules')}</details>` : ''}</div>`;
   }
   function codesCard(d) {
@@ -135,7 +135,7 @@ export function superDesk(el, store, { livePlan, published }) {
     e.target.value = '';
     if (!confirm(`Put everything back to ${file.name}? A backup of the present counts is saved first.`)) return;
     saveBackup(store);
-    run('restore', 'restore', () => s.restore(text), (r) => `Done. ${r.changed} ${r.changed === 1 ? 'number' : 'numbers'} changed${r.plan ? ', and the rooms and times are put back' : ''}.`);
+    run('restore', 'restore', async () => { const r = await s.restore(text); if (r.plan) await updateStudents(); return r; }, (r) => `Done. ${r.changed} ${r.changed === 1 ? 'number' : 'numbers'} changed${r.plan ? ', and the rooms and times are put back' : ''}.`);
   });
   return { draw, stop: () => s.watch(false) };
 }

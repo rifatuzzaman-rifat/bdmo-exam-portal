@@ -34,13 +34,14 @@ async function published() {
   return out;
 }
 
-// Gives { plan, stale }. If the published plan arrives late and is different, "update" is called with it.
+// Gives { plan, published, stale }. If the published plan arrives late and is different, "update" is called with it.
 export async function getPlan(update) {
   let site = null, live = null;
   const pick = () => {
     const pub = live || saved();
     if (!site && !pub) return null;
-    return pub && (!site || pub.at >= site.at) ? { plan: pub.plan, stale: !live && (!site || site.old) } : { plan: site.plan, stale: site.old };
+    const published = !!pub; // a superadmin has published at least once
+    return pub && (!site || pub.at >= site.at) ? { plan: pub.plan, published, stale: !live && (!site || site.old) } : { plan: site.plan, published, stale: site.old };
   };
   // A failed try must not keep anyone waiting: show what we have, then ask again quietly.
   const ask = () => published().then((x) => { live = x; return true; }, () => false);

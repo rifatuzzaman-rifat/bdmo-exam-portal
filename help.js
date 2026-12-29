@@ -121,7 +121,7 @@ async function load() {
 draw();
 load();
 setInterval(() => plan && draw(), 5000); // keeps the clock right and changes session on time
-setInterval(load, 600000); // picks up a corrected plan during the day
+setInterval(() => { if (!document.hidden) load(); }, 180000); // picks up a corrected plan during the day
 addEventListener('online', load);
-addEventListener('visibilitychange', () => { if (!document.hidden && plan) draw(); });
+addEventListener('visibilitychange', () => { if (document.hidden) return; if (plan) draw(); load(); });
 navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { ready = true; draw(); }).catch(() => {});
