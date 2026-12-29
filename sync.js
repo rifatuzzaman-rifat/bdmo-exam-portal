@@ -14,6 +14,7 @@ export function createStore({ page }) {
   let fb = null, db = null, auth = null, uidNow = null;
   let setup = null, countsCache = {}, remoteCache = {};
   let scope = page === 'control' ? 'all' : null; // a room id, 'all' or null
+  let inRoom = null; // the room this person works in, when they use the control room for both jobs
   let stopSetup = null, stopCounts = null, pushTimer = null, pushing = false, again = false;
   let status = config ? 'connecting' : 'files';
   let problem = '', setupClash = null, storageFailed = false;
@@ -160,8 +161,9 @@ export function createStore({ page }) {
 
   // ----- help requests -----
   // A request waits in this list until the server has it, and is shown as not sent until then.
-  const outbox = () => load(K.help + eventId(), []);
-  const saveOutbox = (list) => save(K.help + eventId(), list);
+  const helpKey = page === 'control' ? `${K.help}control.` : K.help;
+  const outbox = () => load(helpKey + eventId(), []);
+  const saveOutbox = (list) => save(helpKey + eventId(), list);
   function listenHelp() {
     stopHelp?.();
     helpDocs = []; if (helpState !== 'rules') helpState = 'loading';
@@ -180,7 +182,7 @@ export function createStore({ page }) {
     });
   }
   async function sendHelp() {
-    if (page !== 'volunteer' || helpBusy || !db || !uidNow || status === 'needcode' || helpState === 'rules' || !navigator.onLine) return;
+    if (helpBusy || !db || !uidNow || status === 'needcode' || helpState === 'rules' || !navigator.onLine) return;
     helpBusy = true;
     const e = eventId();
     try {
@@ -213,11 +215,11 @@ export function createStore({ page }) {
   // ----- who is working -----
   function beat() {
     clearTimeout(beatTimer);
-    if (page !== 'volunteer' || !db || !uidNow || !eventId() || status === 'needcode' || !navigator.onLine) return;
+    if ((page === 'control' && !inRoom && !beatSent) || !db || !uidNow || !eventId() || status === 'needcode' || !navigator.onLine) return;
     const now = Date.now(), last = beats.at(-1) || 0;
-    const mine = { name: who().name || '', room: scope || '', state: document.hidden ? 'away' : 'here' };
+    const mine = { name: who().name || '', room: (page === 'control' ? inRoom : scope) || '', state: document.hidden || (page === 'control' && !inRoom) ? 'away' : 'here' };
     const key = JSON.stringify([eventId(), mine]);
-    if (now < beatOffUntil || (key === beatSent && (document.hidden || now - last < BEAT))) return;
+    if (now < beatOffUntil || (key === beatSent && (mine.state === 'away' || now - last < BEAT))) return;
     beats = beats.filter((x) => now - x < 3600000);
     if (beats.length >= BEATS_PER_HOUR) return;
     // Wait a moment while someone flicks between rooms, but say "away" at once, before the phone sleeps.
@@ -351,6 +353,7 @@ export function createStore({ page }) {
       state, by: who().name || 'Control room',
       replies: reply ? [...(x.replies || []), { t: reply.slice(0, 300), by: who().name || 'Control room', at: Date.now() }].slice(-30) : x.replies || [],
     })),
+    get uid() { return uidNow; },
     get people() { return people; },
     get peopleState() { return peopleState; },
     get clockGap() { return clockGap; },
@@ -379,7 +382,7 @@ export function createStore({ page }) {
         await fb.setDoc(fb.doc(db, 'members', auth.currentUser.uid), { name: who().name, role, code: code.trim(), at: fb.serverTimestamp() });
       } catch (e) {
         const c = String(e?.code || '');
-        if (c.includes('permission-denied')) throw new Error('That code is not right. Check it with the control room.');
+        if (c.includes('permission-denied')) throw new Error(`That code is not right. Check it with the control room.${role === 'volunteer' ? ' The control room code works only on the control room page.' : ''}`);
         if (c.includes('operation-not-allowed') || c.includes('admin-restricted') || c.includes('configuration-not-found')) throw new Error('Anonymous sign-in is not turned on in Firebase yet.');
         throw new Error('Could not connect. Check the internet and try again.');
       }
@@ -390,6 +393,7 @@ export function createStore({ page }) {
       listen();
     },
     watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); beat(); } },
+    work(roomId) { if (inRoom !== roomId) { inRoom = roomId; beat(); } },
     setValue(roomId, key, v, seenIds) {
       const room = this.room(roomId);
       putRoom(eventId(), roomId, { f: { [key]: setReg(room.f[key], v, who().name || 'Unknown', Date.now(), seenIds) }, n: {} });

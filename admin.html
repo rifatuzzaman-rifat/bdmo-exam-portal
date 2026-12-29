@@ -26,15 +26,24 @@
   <section id="help"></section>
   <nav id="tabs" class="tabs" role="tablist">
     <button role="tab" data-tab="live">Live counts</button>
+    <button role="tab" data-tab="work">Room report</button>
     <button role="tab" data-tab="plan">Rooms &amp; times</button>
     <button role="tab" data-tab="files">Print &amp; files</button>
   </nav>
   <section id="live"></section>
+  <section id="work" hidden>
+    <div id="askhelp"></div>
+    <p id="workseat" class="card seatlink"><span>Is a student looking for a room?</span> <a class="button" href="help.html">Open seat helper</a></p>
+    <div id="workrooms"></div>
+    <div id="workroom"></div>
+    <div id="workprint" class="card"><h2>Finish this room</h2><div class="row"><button data-do="p-one">Print or save PDF</button></div></div>
+  </section>
   <section id="plan" hidden></section>
   <section id="files" hidden></section>
 </main>
 <footer class="site no-print"><nav aria-label="Pages"><a href="index.html">Home</a> <a href="report.html">Room report</a> <a href="help.html">Seat helper</a> <a href="seat.html">Student page</a></nav><p>Bangladesh Mathematical Olympiad. <a href="https://matholympiad.org.bd">matholympiad.org.bd</a></p><p id="offline"></p></footer>
 <dialog id="room"></dialog>
+<dialog id="ask" class="no-print"></dialog>
 <div id="print"></div>
 <script type="module" src="admin.js"></script>
 </body>

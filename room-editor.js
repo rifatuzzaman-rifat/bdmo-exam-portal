@@ -1,5 +1,5 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
-import { CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -135,6 +135,25 @@ export function roomEditor(el, store, { control = false } = {}) {
   });
   const api = { open(x) { if (x !== id) { id = x; noteDraft = ''; focusSeen = null; } draw(); }, draw, get id() { return id; }, onClose: null };
   return api;
+}
+
+// The list of rooms to choose from. Each one links to #room-id.
+export function roomPicker(el, store) {
+  let query = '';
+  const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
+  function draw() {
+    const q = query.trim().toLowerCase();
+    const rooms = allRooms(store.setup, store.counts).filter((r) => `${r.name} ${r.where}`.toLowerCase().includes(q));
+    paint(el, `<h2>Choose your room</h2>
+      <input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">
+      <div class="roomgrid">${rooms.map((r) => {
+        const room = store.room(r.id), cats = roomCats(r, room);
+        const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
+        return `<a class="roombtn" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
+      }).join('') || '<p>No room matches.</p>'}</div>`);
+  }
+  el.addEventListener('input', (e) => { if ('search' in e.target.dataset) { query = e.target.value; draw(); } });
+  return draw;
 }
 
 export function drawStatus(store) {

@@ -15,7 +15,7 @@ const where = (x) => (x.room ? `Room ${esc(x.roomName || x.room)}` : 'No room');
 const replies = (x) => x.replies.map((r) => `<p class="reply"><b>${esc(r.by || 'Control room')}:</b> ${esc(r.t)} <small>${timeOf(r.at)}</small></p>`).join('');
 
 // ----- volunteer -----
-export function askHelp(el, dialog, store, currentRoom) {
+export function askHelp(el, dialog, store, currentRoom, { control = false } = {}) {
   let kind = null, error = '', known = null;
   const open = () => {
     kind = null; error = '';
@@ -49,14 +49,15 @@ export function askHelp(el, dialog, store, currentRoom) {
     if (d.cancel) store.cancelHelp(d.cancel);
   });
   return () => {
-    const usable = store.configured && store.who.role === 'volunteer' && store.status !== 'needcode' && store.helpState !== 'rules';
+    const usable = store.configured && store.who.role && store.status !== 'needcode' && store.helpState !== 'rules';
     el.hidden = !usable;
     if (!usable) return;
     const all = store.help, now = Date.now() + store.clockGap;
-    const show = all.filter((x) => isActive(x) || (x.state === 'resolved' && now - x.stateAt < 20 * 60000));
+    // The control room follows its own requests in the list at the top, so only unsent ones show here.
+    const show = control ? all.filter((x) => x.state === 'unsent') : all.filter((x) => isActive(x) || (x.state === 'resolved' && now - x.stateAt < 20 * 60000));
     // Buzz when the control room answers, in case the phone is in a pocket with the page open.
     const answers = JSON.stringify(all.map((x) => [x.id, x.state, x.replies.length]).filter((x) => x[1] !== 'unsent' && x[1] !== 'open'));
-    if (known !== null && answers !== known) navigator.vibrate?.([200, 100, 200]);
+    if (!control && known !== null && answers !== known) navigator.vibrate?.([200, 100, 200]);
     known = answers;
     paint(el, `<button class="helpbtn" data-ask>Ask for help</button>
       ${show.map((x) => `<div class="card request ${x.state}"><div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${timeOf(x.made)}</small></div>
@@ -85,10 +86,10 @@ export function helpDesk(el, store) {
   }
   let count = 0;
   const check = () => {
-    const n = waiting().length;
+    const n = waiting().length, ringing = waiting().filter((x) => x.uid !== store.uid).length; // no need to ring for your own request
     document.title = n ? `(${n}) Help needed` : title;
-    if (n > count || (n && Date.now() - lastRing > 30000)) ring(); // keeps ringing until someone marks it seen
-    count = n;
+    if (ringing > count || (ringing && Date.now() - lastRing > 30000)) ring(); // keeps ringing until someone marks it seen
+    count = ringing;
   };
   setInterval(check, 5000);
   const act = async (id, state, reply) => {
@@ -120,7 +121,7 @@ export function helpDesk(el, store) {
     el.hidden = false;
     if (store.helpState === 'rules') { paint(el, '<p class="banner warn">Help requests and "Who is working" are off. To turn them on, publish the new security rules in Firebase. They can take up to 10 minutes to arrive, and this page checks again every minute. Counts are not affected.</p>'); return; }
     const rank = { open: 0, seen: 1, coming: 2 };
-    const active = store.help.filter(isActive).sort((a, b) => rank[a.state] - rank[b.state] || (b.kind === 'medical') - (a.kind === 'medical') || a.made - b.made);
+    const active = store.help.filter((x) => isActive(x) && x.state !== 'unsent').sort((a, b) => rank[a.state] - rank[b.state] || (b.kind === 'medical') - (a.kind === 'medical') || a.made - b.made);
     const done = store.help.filter((x) => !isActive(x)).sort((a, b) => b.stateAt - a.stateAt);
     paint(el, `<div class="card desk ${waiting().length ? 'ringing' : ''}"><div class="cardhead"><h2>Help requests</h2><div class="row"><span class="pill ${waiting().length ? 'warn' : ''}">${waiting().length} waiting</span><button class="link" data-sound aria-pressed="${sound}">Sound ${sound ? 'on' : 'off'}</button></div></div>
       ${note ? `<p class="banner bad">${note}</p>` : ''}
