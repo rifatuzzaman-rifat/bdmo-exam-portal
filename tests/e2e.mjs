@@ -1,0 +1,161 @@
+// Drives the real pages in Chromium against the Firebase emulators.
+// Run with: npm run test:e2e   (screenshots go to SHOTS if it is set)
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, extname, normalize } from 'node:path';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc } from 'firebase/firestore';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer((q, r) => {
+  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p);
+  if (p === '/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end('export const firebaseConfig = null;'); } // never touch the real project
+  if (!existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'content-type': types[extname(f)] || 'text/plain' }); r.end(readFileSync(f));
+}).listen(0);
+const base = `http://localhost:${server.address().port}`;
+const env = await initializeTestEnvironment({ projectId: 'demo-bdmo', firestore: { rules: readFileSync('firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 } });
+await env.clearFirestore();
+await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'vol-code-2027', control: 'ctl-code-2027' }));
+
+const browser = await chromium.launch();
+const errors = [];
+async function device(name, { live = true, width = 390, height = 844 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, acceptDownloads: true });
+  if (live) await ctx.addInitScript(() => localStorage.setItem('bdmo.emulator', '1'));
+  await ctx.addInitScript(() => { window.print = () => { window.printed = document.querySelector('#print').innerText; }; });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_|Failed to load resource|Could not reach|WebChannel|status of 4|cleardot/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  page.on('dialog', (d) => d.accept());
+  return { ctx, page, shot: (n, o = {}) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${n}.png`, ...o }) };
+}
+const step = (s) => console.log('ok -', s);
+const has = (page, sel, text) => page.locator(sel, { hasText: text }).first().waitFor();
+const field = (page, name) => page.getByLabel(name, { exact: true });
+async function joinAs(page, name, code) {
+  await page.fill('[name=who]', name); await page.fill('[name=code]', code); await page.click('#join .primary');
+}
+const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+try {
+  // Student
+  const s = await device('student', { live: false });
+  await s.page.goto(`${base}/index.html`);
+  await has(s.page, '#sample', 'নমুনা');
+  await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'ক্যাটাগরি বেছে');
+  await s.page.click('.cat:has-text("প্রাইমারি")'); await has(s.page, '.roomno', 'S 401');
+  await s.shot('student-bn', { fullPage: true });
+  await s.page.fill('#roll', '540000'); await s.page.click('.big');
+  await s.page.click('[data-switch=J]'); await has(s.page, '.roomno', 'S 302');
+  await s.page.click('#lang'); await has(s.page, '.who', 'Junior'); await s.shot('student-en', { fullPage: true });
+  await s.page.fill('#roll', '999999'); await s.page.click('.big'); await has(s.page, '#result', 'help desk');
+  assert.ok(await wide(s.page) <= 0, 'student page scrolls sideways');
+  await has(s.page, '#offline', 'works without internet');
+  await s.ctx.setOffline(true); await s.page.reload();
+  await s.page.fill('#roll', '114462'); await s.page.click('.cat:has-text("Primary")'); await s.page.click('.big');
+  await has(s.page, '.roomno', 'S 401'); await has(s.page, '#offline', 'No internet');
+  step('student lookup in Bangla and English, category switch, offline reload');
+
+  // Live sync
+  const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');
+  await c.page.goto(`${base}/admin.html`);
+  await joinAs(c.page, 'Control', 'wrong-code-here'); await has(c.page, '#join', 'not right');
+  await joinAs(c.page, 'Control', 'ctl-code-2027'); await has(c.page, '#status', 'Live');
+  await c.page.click('[data-tab=plan]');
+  await field(c.page, 'Primary seats, room S 401').fill('40'); await field(c.page, 'Secondary seats, room S 401').fill('30');
+  await c.shot('control-plan');
+  await c.page.click('[data-do=saveplan]'); await has(c.page, '#plan', 'Plan saved'); await has(c.page, '#plan', 'Students still see an older plan');
+  await c.page.click('[data-tab=live]'); await c.page.fill('[data-extra]', '2'); await c.page.click('[data-do=fill]'); await has(c.page, '#live', '2 filled');
+  for (const [d, n] of [[a, 'Rahim'], [b, 'Karim']]) {
+    await d.page.goto(`${base}/report.html`); await joinAs(d.page, n, 'vol-code-2027'); await has(d.page, '#status', 'Live');
+    await has(d.page, '#offline', 'Ready to work offline');
+  }
+  await a.shot('volunteer-rooms');
+  await a.page.click('.roombtn:has-text("S 401")');
+  await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Sent"]')?.value === '42');
+  await field(a.page, 'Primary Returned').fill('৫'); await field(a.page, 'Primary Present').click(); await a.page.keyboard.type('36');
+  await a.page.getByLabel('Primary Present plus one').click();
+  await has(a.page, '.calc', 'Unaccounted\n0'.split('\n')[0]);
+  await a.page.fill('[data-note]', '=1 torn <b>paper</b>'); await a.page.click('[data-addnote]');
+  await has(a.page, '.roomhead', 'Sent'); await has(a.page, '#status', 'all sent');
+  assert.equal(await field(a.page, 'Primary Present').inputValue(), '37', 'type then tap + must give 37');
+  await c.page.waitForFunction(() => /Primary\s+40\s+42\s+5\s+37\s+37\s+0/.test(document.querySelector('.rooms').innerText));
+  await a.shot('volunteer-room', { fullPage: true });
+  assert.ok(await wide(a.page) <= 0, 'report page scrolls sideways');
+  step('wrong code refused, plan and Sent reach volunteers, counts reach the control room live');
+
+  // Offline edits on two phones, then a conflict
+  await b.page.click('.roombtn:has-text("S 401")');
+  await b.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '37');
+  await a.ctx.setOffline(true);
+  await field(a.page, 'Primary Present').fill('36'); await a.page.keyboard.press('Enter');
+  await has(a.page, '#status', '1 room not sent');
+  await field(b.page, 'Primary Present').fill('35'); await b.page.keyboard.press('Enter');
+  await has(b.page, '#status', 'all sent');
+  await a.page.reload(); await has(a.page, '.roomhead', 'Not sent yet');
+  assert.equal(await field(a.page, 'Primary Present').inputValue(), '36', 'offline count must survive a reload');
+  await a.shot('volunteer-offline');
+  await a.ctx.setOffline(false);
+  await has(c.page, '.settle', 'S 401'); await has(a.page, '.clash', 'Two different counts');
+  await c.shot('control-conflict');
+  await c.page.click('[data-tab=files]'); await c.page.click('[data-do=p-sum]');
+  await c.page.waitForFunction(() => /WARNING: 1 count is still in conflict/.test(window.printed));
+  const stale = await b.page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('bdmo.counts.'))));
+  await c.page.click('[data-tab=live]'); await c.page.click('.settle button:has-text("Use 36")');
+  for (const d of [a, b]) await d.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '36');
+  step('offline count survives reload, syncs later, conflict shows on every device and is settled once');
+
+  // Old file must not reopen it; locks; files
+  const setup = await c.page.evaluate(() => JSON.parse(localStorage.getItem('bdmo.setup')));
+  const file = (counts, s2 = setup) => ({ name: 'back.txt', mimeType: 'text/plain', buffer: Buffer.from(JSON.stringify({ kind: 'bdmo-portal', v: 1, by: 'Karim', at: 1, setup: s2, counts })) });
+  await c.page.click('[data-tab=files]');
+  await c.page.setInputFiles('[data-import]', file(JSON.parse(stale))); await has(c.page, '#files', 'nothing new');
+  await c.page.setInputFiles('[data-import]', file({}, { ...setup, event: { ...setup.event, id: 'other', name: 'Other' } })); await has(c.page, '#files', 'not the current event');
+  const [csv] = await Promise.all([c.page.waitForEvent('download'), c.page.click('[data-do=csv]')]);
+  assert.match(readFileSync(await csv.path(), 'utf8'), /S 401,4th Floor,Primary,[^\n]*,40,42,5,36,37,1,2,Mismatch/);
+  await c.page.click('[data-do=p-all]'); await c.page.waitForFunction(() => /Room invigilator/.test(window.printed));
+  if (process.env.SHOTS) await c.page.pdf({ path: `${process.env.SHOTS}/sheets.pdf`, preferCSSPageSize: true, pageRanges: '1-9' });
+  await c.page.click('[data-tab=plan]');
+  await field(c.page, 'Primary rolls, room S 401').fill(''); await field(c.page, 'Primary seats, room S 401').fill('');
+  await c.page.click('[data-do=saveplan]'); await has(c.page, '#plan', 'already has counts, so it cannot be removed');
+  await c.page.click('[data-do=undo]');
+  await c.page.setInputFiles('[data-csv]', { name: 'p.json', mimeType: 'application/json', buffer: readFileSync('tests/plan-2026.json') });
+  await has(c.page, '#plan', '19 rooms read');
+  await c.page.click('[data-do=undo]');
+  step('old files stay harmless, other events refused, CSV and print correct, categories with counts locked');
+
+  // Fresh start
+  const [backup] = await Promise.all([c.page.waitForEvent('download'), c.page.click('[data-do=fresh]')]);
+  assert.ok(JSON.parse(readFileSync(await backup.path(), 'utf8')).counts['s-401']);
+  await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '');
+  await c.page.click('[data-tab=live]'); await has(c.page, '.tile', '0 of 19');
+  step('fresh start clears every phone and saves a backup');
+
+  // Changing the code locks volunteers out
+  await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));
+  await a.page.getByLabel('Primary Returned plus one').click();
+  await has(a.page, '#status', 'Not connected, 1 room not sent');
+  await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'all sent');
+  step('changed code locks out old phones, and unsent counts go through after rejoining');
+
+  // No Firebase at all: files only
+  const f = await device('files', { live: false }), g = await device('files-control', { live: false, width: 1280 });
+  await f.page.goto(`${base}/report.html`); await f.page.fill('[name=who]', 'Mitu'); await f.page.click('#join .primary');
+  await f.page.click('.roombtn:has-text("S 203")'); await field(f.page, 'Junior Sent').fill('45'); await f.page.keyboard.press('Enter');
+  const [d1] = await Promise.all([f.page.waitForEvent('download'), f.page.click('[data-do=save]')]);
+  await g.page.goto(`${base}/admin.html`); await g.page.fill('[name=who]', 'Control'); await g.page.click('#join .primary');
+  await g.page.click('[data-tab=files]'); await g.page.setInputFiles('[data-import]', await d1.path()); await has(g.page, '#files', '1 room updated from Mitu');
+  await g.page.click('[data-tab=live]'); await has(g.page, '.rooms', 'Mitu');
+  step('file exchange works with no Firebase');
+  assert.deepEqual(errors, []);
+  console.log('ALL PASSED');
+} catch (e) {
+  console.error('FAILED', e, errors);
+  process.exitCode = 1;
+  if (process.env.SHOTS) for (const [i, x] of browser.contexts().entries()) for (const p of x.pages()) await p.screenshot({ path: `${process.env.SHOTS}/fail-${i}.png` }).catch(() => {});
+} finally { await browser.close(); await env.cleanup(); server.close(); }

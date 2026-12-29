@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<title>BdMO room report</title>
+<meta name="theme-color" content="#0b5d46">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar no-print">
+  <div class="brand"><b>BdMO</b> Room report</div>
+  <span id="status" class="pill"></span>
+</header>
+<div id="alerts" class="no-print"></div>
+<main class="no-print">
+  <section id="join"></section>
+  <section id="rooms"></section>
+  <section id="room"></section>
+  <section id="files"></section>
+</main>
+<footer class="no-print"><a href="index.html">Student seat finder</a> <a href="admin.html">Control room</a> <span id="offline"></span></footer>
+<div id="print"></div>
+<script type="module" src="report.js"></script>
+</body>
+</html>

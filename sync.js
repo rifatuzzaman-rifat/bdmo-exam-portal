@@ -1,0 +1,302 @@
+// Keeps this device's copy, and syncs it with Firestore when it can.
+// Every change is written to the device first. A room is "unsent" while the
+// device holds anything the server's last known copy does not.
+import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, roomHasData, setReg, uid } from './core.js';
+import { firebaseConfig as realConfig } from './config.js';
+
+const testing = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('bdmo.emulator');
+const config = testing ? { apiKey: 'demo', projectId: 'demo-bdmo', appId: 'demo' } : realConfig;
+
+const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.' };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+
+export function createStore({ page }) {
+  let fb = null, db = null, auth = null, uidNow = null;
+  let setup = null, countsCache = {}, remoteCache = {};
+  let scope = page === 'control' ? 'all' : null; // a room id, 'all' or null
+  let stopSetup = null, stopCounts = null, pushTimer = null, pushing = false, again = false;
+  let status = config ? 'connecting' : 'files';
+  let problem = '', setupClash = null, storageFailed = false;
+  const listeners = new Set();
+  const notify = () => listeners.forEach((f) => f());
+  const setStatus = (s, p = '') => { if (s !== status || p !== problem) { status = s; problem = p; notify(); } };
+
+  const save = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); storageFailed = false; } catch { storageFailed = true; }
+  };
+  const who = () => load(K.who, {});
+  const eventId = () => setup?.event.id;
+  const counts = (e = eventId()) => (countsCache[e] ||= load(K.counts + e, {}));
+  const remote = (e = eventId()) => (remoteCache[e] ||= load(K.remote + e, {}));
+
+  function putRoom(e, id, room) {
+    const disk = load(K.counts + e, {}); // another tab may have written since
+    const all = { ...disk, ...counts(e) };
+    for (const r of Object.keys(disk)) all[r] = mergeRoom(disk[r], counts(e)[r]);
+    all[id] = mergeRoom(all[id], room);
+    countsCache[e] = all;
+    save(K.counts + e, all);
+  }
+  function putRemote(e, id, room) {
+    remote(e)[id] = room;
+    save(K.remote + e, remote(e));
+  }
+  const isUnsent = (e, id) => {
+    const r = remote(e)[id];
+    const m = mergeRoom(r, counts(e)[id]);
+    return roomHasData(m) && packRoom(m) !== packRoom(r || emptyRoom());
+  };
+  const unsent = (e = eventId()) => Object.keys(counts(e)).filter((id) => isUnsent(e, id));
+  const allEvents = () => Object.keys(localStorage).filter((k) => k.startsWith(K.counts)).map((k) => k.slice(K.counts.length));
+
+  // ----- setup -----
+  function useSetup(s) {
+    const changedEvent = s.event.id !== eventId();
+    setup = s;
+    save(K.setup, s);
+    if (changedEvent && db && uidNow) listenCounts();
+  }
+  async function loadSitePlan() {
+    const res = await fetch('data.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('The seat plan could not be loaded.');
+    return cleanSetup(await res.json());
+  }
+
+  async function saveSetup(next) {
+    const base = setup?.rev || 0;
+    const s = cleanSetup({ ...next, rev: base + 1, by: who().name || '', at: Date.now() });
+    useSetup(s);
+    if (config && !load(K.unsentSetup, null)) save(K.unsentSetup, { base });
+    notify();
+    await pushSetup();
+  }
+  async function pushSetup(force = false) {
+    const mark = load(K.unsentSetup, null);
+    if (!mark || !db || !uidNow || who().role !== 'control') return;
+    const ref = fb.doc(db, 'portal', 'current');
+    const sending = JSON.stringify(setup);
+    try {
+      const result = await fb.runTransaction(db, async (t) => {
+        const snap = await t.get(ref);
+        const theirs = snap.exists() ? snap.data() : null;
+        if (theirs?.json === sending) return { ok: true, setup };
+        if (theirs && theirs.rev !== mark.base && !force) return { theirs: cleanSetup(JSON.parse(theirs.json)) };
+        const mine = { ...JSON.parse(sending), rev: Math.max(theirs?.rev || 0, mark.base) + 1 };
+        t.set(ref, { json: JSON.stringify(mine), rev: mine.rev, at: fb.serverTimestamp() });
+        return { ok: true, setup: mine };
+      });
+      if (result.theirs) { setupClash = result.theirs; notify(); return; }
+      setupClash = null;
+      if (JSON.stringify(setup) === sending) { localStorage.removeItem(K.unsentSetup); useSetup(result.setup); }
+      else { save(K.unsentSetup, { base: result.setup.rev }); setTimeout(pushSetup, 500); }
+      notify();
+    } catch (e) { onError(e); }
+  }
+  function settleSetup(keepMine) {
+    if (keepMine) return pushSetup(true);
+    localStorage.removeItem(K.unsentSetup);
+    useSetup(setupClash);
+    setupClash = null;
+    notify();
+  }
+
+  // ----- live connection -----
+  function onError(e) {
+    const code = String(e?.code || '');
+    if (code.includes('permission-denied') || code.includes('unauthenticated')) return setStatus('needcode', who().role ? 'The access code was changed or is not right. Enter the current code.' : '');
+    if (code.includes('resource-exhausted')) return setStatus('offline', 'The free daily limit was reached. Counts stay on this device. Use backup files.');
+    setStatus('offline');
+  }
+  const fresh = (snap) => { if (!snap.metadata.fromCache) setStatus('live'); else if (status === 'live') setStatus('offline'); };
+
+  async function connect() {
+    if (!config) return;
+    try {
+      if (!fb) {
+        const mod = await import('./vendor/firebase.js');
+        const app = mod.initializeApp(config);
+        auth = mod.getAuth(app);
+        db = mod.initializeFirestore(app, {});
+        if (testing) {
+          mod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+          mod.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+        }
+        fb = mod;
+      }
+      await auth.authStateReady();
+      if (!auth.currentUser || !who().role) return setStatus('needcode');
+      uidNow = auth.currentUser.uid;
+      listen();
+    } catch (e) { onError(e); }
+  }
+  function listen() {
+    stopSetup?.();
+    stopSetup = fb.onSnapshot(fb.doc(db, 'portal', 'current'), { includeMetadataChanges: true }, (snap) => {
+      fresh(snap);
+      if (snap.exists() && !snap.metadata.hasPendingWrites) {
+        try {
+          const s = cleanSetup(JSON.parse(snap.data().json));
+          if (!load(K.unsentSetup, null) && JSON.stringify(s) !== JSON.stringify(setup)) { useSetup(s); notify(); }
+        } catch { /* keep the copy we have */ }
+      }
+    }, (e) => { stopSetup = null; onError(e); });
+    listenCounts();
+    pushSetup();
+    pushSoon(0);
+  }
+  function takeRemote(e, id, data) {
+    let room;
+    try { room = JSON.parse(data.json); } catch { return; }
+    putRemote(e, id, mergeRoom(remote(e)[id], room));
+    putRoom(e, id, room);
+  }
+  function listenCounts() {
+    stopCounts?.(); stopCounts = null;
+    if (!db || !uidNow || !scope || !eventId()) return;
+    const e = eventId();
+    const fail = (x) => { stopCounts = null; onError(x); };
+    if (scope === 'all') {
+      stopCounts = fb.onSnapshot(fb.collection(db, 'events', e, 'counts'), (snap) => {
+        snap.docChanges().forEach((c) => { if (c.type !== 'removed') takeRemote(e, c.doc.id, c.doc.data()); });
+        notify();
+        pushSoon();
+      }, fail);
+    } else {
+      stopCounts = fb.onSnapshot(fb.doc(db, 'events', e, 'counts', scope), (snap) => {
+        if (snap.exists()) { takeRemote(e, snap.id, snap.data()); notify(); pushSoon(); }
+      }, fail);
+    }
+  }
+
+  function pushSoon(ms = 1000) { clearTimeout(pushTimer); pushTimer = setTimeout(push, ms); }
+  async function push() {
+    if (!db || !uidNow || status === 'needcode') return;
+    if (pushing) { again = true; return; }
+    pushing = true;
+    try {
+      for (const e of allEvents()) {
+        for (const id of unsent(e)) {
+          const ref = fb.doc(db, 'events', e, 'counts', id);
+          const merged = await fb.runTransaction(db, async (t) => {
+            const snap = await t.get(ref);
+            const theirs = snap.exists() ? cleanJson(snap.data().json) : null;
+            const m = mergeRoom(theirs, counts(e)[id]);
+            if (!theirs || packRoom(m) !== packRoom(theirs)) t.set(ref, { json: packRoom(m), by: who().name || '', at: fb.serverTimestamp() });
+            return m;
+          });
+          putRemote(e, id, merged);
+          putRoom(e, id, merged);
+          setStatus('live');
+          notify();
+        }
+      }
+    } catch (e) { onError(e); }
+    pushing = false;
+    if (again) { again = false; pushSoon(); }
+  }
+  const cleanJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+  setInterval(() => {
+    if (!config) return;
+    if (!fb || (!uidNow && status !== 'needcode')) return void connect();
+    if (status === 'needcode' || !navigator.onLine) return;
+    if (!stopSetup) listen();
+    else if (scope && !stopCounts) listenCounts();
+    if (load(K.unsentSetup, null) && !setupClash) pushSetup();
+    if (allEvents().some((e) => unsent(e).length)) push();
+  }, 10000);
+  addEventListener('online', () => (uidNow ? pushSoon(0) : connect()));
+  addEventListener('offline', () => { if (status === 'live') setStatus('offline'); });
+  addEventListener('visibilitychange', () => { if (document.hidden && uidNow) pushSoon(0); });
+  addEventListener('storage', (ev) => {
+    if (ev.key?.startsWith(K.counts)) {
+      const e = ev.key.slice(K.counts.length), disk = load(ev.key, {}), mine = counts(e);
+      for (const id of Object.keys(disk)) mine[id] = mergeRoom(mine[id], disk[id]);
+      notify();
+    } else if (ev.key?.startsWith(K.remote)) { delete remoteCache[ev.key.slice(K.remote.length)]; notify(); }
+    else if (ev.key === K.setup) { const s = load(K.setup, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
+  });
+  addEventListener('beforeunload', (ev) => { if (config && status !== 'needcode' && unsent().length) ev.preventDefault(); });
+
+  return {
+    configured: !!config,
+    subscribe: (f) => listeners.add(f),
+    get status() { return status; },
+    get problem() { return problem; },
+    get storageFailed() { return storageFailed; },
+    get setup() { return setup; },
+    get setupClash() { return setupClash; },
+    get setupUnsent() { return !!load(K.unsentSetup, null); },
+    get who() { return who(); },
+    get counts() { return counts(); },
+    room: (id) => counts()[id] || emptyRoom(),
+    unsent: () => unsent(),
+    isUnsent: (id) => isUnsent(eventId(), id),
+
+    async start() {
+      const saved = load(K.setup, null);
+      try { if (saved) setup = cleanSetup(saved); } catch { /* fall through to the site plan */ }
+      // Until the control room saves a plan, follow the one published with the site.
+      if (!setup || setup.rev === 0) {
+        try { useSetup(await loadSitePlan()); } catch (e) { if (!setup) throw e; }
+      }
+      notify();
+      connect();
+    },
+    setName(name) { save(K.who, { ...who(), name: name.trim().slice(0, 60) }); notify(); },
+    async join(name, role, code) {
+      save(K.who, { name: name.trim().slice(0, 60) });
+      if (!fb) await connect();
+      if (!fb) throw new Error('No internet. You can work offline and enter the code later.');
+      try {
+        if (!auth.currentUser) await fb.signInAnonymously(auth);
+        await fb.setDoc(fb.doc(db, 'members', auth.currentUser.uid), { name: who().name, role, code: code.trim(), at: fb.serverTimestamp() });
+      } catch (e) {
+        const c = String(e?.code || '');
+        if (c.includes('permission-denied')) throw new Error('That code is not right. Check it with the control room.');
+        if (c.includes('operation-not-allowed') || c.includes('admin-restricted') || c.includes('configuration-not-found')) throw new Error('Anonymous sign-in is not turned on in Firebase yet.');
+        throw new Error('Could not connect. Check the internet and try again.');
+      }
+      save(K.who, { ...who(), role });
+      uidNow = auth.currentUser.uid;
+      setStatus('connecting');
+      listen();
+    },
+    watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); } },
+    setValue(roomId, key, v, seenIds) {
+      const room = this.room(roomId);
+      putRoom(eventId(), roomId, { f: { [key]: setReg(room.f[key], v, who().name || 'Unknown', Date.now(), seenIds) }, n: {} });
+      notify();
+      pushSoon();
+    },
+    addNote(roomId, text) {
+      const t = text.trim().slice(0, 500);
+      if (!t) return;
+      putRoom(eventId(), roomId, { f: {}, n: { [uid()]: { by: who().name || 'Unknown', at: Date.now(), t } } });
+      notify();
+      pushSoon();
+    },
+    saveSetup, settleSetup, loadSitePlan,
+    exportText: () => makeBundle(setup, counts(), who().name || ''),
+    importText(text) {
+      const b = readBundle(text);
+      const otherEvent = b.setup.event.id !== eventId();
+      if (otherEvent) {
+        // Volunteers receive the baseline this way. The control room must not lose its own event.
+        if (page === 'control' && setup.rev > 0) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
+        useSetup(b.setup);
+      } else if (b.setup.rev > setup.rev && !load(K.unsentSetup, null)) useSetup(b.setup);
+      const before = countConflicts();
+      let changed = 0;
+      for (const [id, r] of Object.entries(b.counts)) {
+        const was = packRoom(this.room(id));
+        putRoom(eventId(), id, r);
+        if (packRoom(this.room(id)) !== was) changed++;
+      }
+      notify();
+      pushSoon();
+      return { by: b.by, changed, conflicts: countConflicts() - before };
+    },
+  };
+  function countConflicts() { return Object.values(counts()).reduce((t, r) => t + conflictsIn(r).length, 0); }
+}
