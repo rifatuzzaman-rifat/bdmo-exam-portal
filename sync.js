@@ -1,7 +1,7 @@
 // Keeps this device's copy, and syncs it with Firestore when it can.
 // Every change is written to the device first. A room is "unsent" while the
 // device holds anything the server's last known copy does not.
-import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, roomHasData, setReg, uid, cleanHelp } from './core.js';
+import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp } from './core.js';
 import { firebaseConfig as realConfig } from './config.js';
 
 const testing = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('bdmo.emulator');
@@ -55,7 +55,7 @@ export function createStore({ page }) {
   const isUnsent = (e, id) => {
     const r = remote(e)[id];
     const m = mergeRoom(r, counts(e)[id]);
-    return roomHasData(m) && packRoom(m) !== packRoom(r || emptyRoom());
+    return packRoom(m) !== packRoom(r || emptyRoom());
   };
   const unsent = (e = eventId()) => Object.keys(counts(e)).filter((id) => isUnsent(e, id));
   const allEvents = () => Object.keys(localStorage).filter((k) => k.startsWith(K.counts)).map((k) => k.slice(K.counts.length));

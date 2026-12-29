@@ -34,10 +34,10 @@ const cleanInt = (v) => (Number.isInteger(v) && v >= 0 && v <= MAX_COUNT ? v : n
 const cleanStr = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 const ID = /^[a-z0-9]{1,24}$/;
 
-function cleanReg(r) {
+function cleanReg(r, text) {
   const h = (Array.isArray(r?.h) ? r.h : [])
     .filter((x) => x && ID.test(x.id))
-    .map((x) => ({ id: x.id, v: cleanInt(x.v), by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0 }));
+    .map((x) => ({ id: x.id, v: text ? cleanStr(x.v, 60) || null : cleanInt(x.v), by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0 }));
   const s = (Array.isArray(r?.s) ? r.s : []).filter((x) => typeof x === 'string' && ID.test(x));
   return { h, s };
 }
@@ -54,7 +54,7 @@ export function mergeReg(a, b) {
 export function setReg(reg, v, by, at = Date.now(), seenIds = null) {
   const r = reg || { h: [], s: [] };
   const replaced = r.h.map((x) => x.id).filter((id) => !seenIds || seenIds.includes(id));
-  return mergeReg(r, { h: [{ id: uid(), v: cleanInt(v), by: cleanStr(by, 60), at }], s: replaced });
+  return mergeReg(r, { h: [{ id: uid(), v: typeof v === 'string' ? cleanStr(v, 60) || null : cleanInt(v), by: cleanStr(by, 60), at }], s: replaced });
 }
 
 const latest = (reg) => (reg?.h || []).reduce((m, x) => (!m || x.at > m.at || (x.at === m.at && x.id > m.id) ? x : m), null);
@@ -62,11 +62,12 @@ export const regValue = (reg) => latest(reg)?.v ?? null;
 export const isConflict = (reg) => new Set((reg?.h || []).map((x) => x.v)).size > 1;
 
 export const emptyRoom = () => ({ f: {}, n: {} });
-const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present)$/;
+// unused, scripts and who brought them belong to the control room's own count, see checkId below.
+const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|unused|unusedBy|scripts|scriptsBy)$/;
 
 export function cleanRoom(r) {
   const out = emptyRoom();
-  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k]), null);
+  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k], k.endsWith('By')), null);
   for (const id of Object.keys(r?.n || {}).sort()) {
     const x = r.n[id];
     if (ID.test(id) && x) out.n[id] = { by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0, t: cleanStr(x.t, 500) };
@@ -110,7 +111,7 @@ export const catHasNumbers = (room, cat) => FIELDS.some((f) => regValue(room?.f?
 export const roomHasData = (room) => CATS.some((c) => catHasNumbers(room, c)) || Object.keys(room?.n || {}).length > 0;
 
 // Categories in the plan, plus any that already hold numbers, so nothing entered is ever hidden.
-export const roomCats = (setupRoom, room) => CATS.filter((c) => setupRoom?.cats?.[c] || catHasNumbers(room, c));
+export const roomCats = (setupRoom, room, check) => CATS.filter((c) => setupRoom?.cats?.[c] || catHasNumbers(room, c) || catChecked(check, c));
 
 export function calcRow(setupCat, room, cat) {
   const get = (f) => regValue(room?.f?.[`${cat}.${f}`]);
@@ -129,9 +130,50 @@ export function calcRow(setupCat, room, cat) {
 export function allRooms(setup, counts) {
   const planned = setup?.rooms || [];
   const known = new Set(planned.map((r) => r.id));
-  const extra = Object.keys(counts || {}).filter((id) => !known.has(id) && roomHasData(counts[id])).sort()
+  const used = Object.keys(counts || {}).filter((id) => (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
+  const extra = [...new Set(used.map(baseId))].filter((id) => !known.has(id)).sort()
     .map((id) => ({ id, name: id, where: 'Not in the seat plan', cats: {}, unplanned: true }));
   return [...planned, ...extra];
+}
+
+// The control room's own count of the papers it receives. It is kept apart from the volunteer's
+// room, so neither count can overwrite the other, and a phone with an older page cannot drop it.
+const CHECK_END = '~in';
+export const checkId = (roomId) => `${roomId}${CHECK_END}`;
+const isCheckId = (id) => id.endsWith(CHECK_END);
+const baseId = (id) => (isCheckId(id) ? id.slice(0, -CHECK_END.length) : id);
+export const catChecked = (check, cat) => ['unused', 'unusedBy', 'scripts', 'scriptsBy'].some((f) => { const r = check?.f?.[`${cat}.${f}`]; return regValue(r) !== null || isConflict(r); });
+
+// Papers come to the control room twice: extra questions soon after the exam starts, scripts after it ends.
+export const ROUNDS = { unused: 'returned', scripts: 'present' }; // each should equal this number from the volunteer
+export const ROUND_NAME = { unused: 'Extra questions', scripts: 'Answer scripts' };
+export const CHECK_STATE = { waiting: 'Not received', part: 'Not finished', bad: 'DOES NOT MATCH', novol: 'No volunteer count', ok: 'Match' };
+
+// One entry for each room, session and round.
+export function checkIns(setup, counts) {
+  const out = [];
+  for (const r of allRooms(setup, counts)) {
+    const room = counts?.[r.id], check = counts?.[checkId(r.id)], sessions = new Map();
+    for (const cat of roomCats(r, room, check)) {
+      const start = setup.times?.[cat]?.start || '';
+      sessions.set(start, [...(sessions.get(start) || []), cat]);
+    }
+    for (const [start, cats] of sessions) for (const [round, field] of Object.entries(ROUNDS)) {
+      const reg = (cat, f) => check?.f?.[`${cat}.${f}`];
+      const rows = cats.map((cat) => {
+        const got = regValue(reg(cat, round)), said = regValue(room?.f?.[`${cat}.${field}`]);
+        return { cat, got, said, diff: got === null || said === null ? null : got - said, broughtBy: regValue(reg(cat, `${round}By`)) || '', clash: isConflict(reg(cat, round)), unsettled: isConflict(room?.f?.[`${cat}.${field}`]) };
+      });
+      const heads = cats.flatMap((cat) => reg(cat, round)?.h || []).filter((h) => h.v !== null), some = (f) => rows.some(f);
+      out.push({
+        key: `${r.id}|${start}|${round}`, room: r, start, round, rows,
+        state: rows.every((x) => x.got === null && !x.broughtBy && !x.clash) ? 'waiting' : some((x) => x.clash || x.diff) ? 'bad'
+          : some((x) => x.got === null) ? 'part' : some((x) => x.said === null || x.unsettled) ? 'novol' : 'ok',
+        receivers: [...new Set(heads.map((h) => h.by))].filter(Boolean), at: Math.max(0, ...heads.map((h) => h.at)),
+      });
+    }
+  }
+  return out;
 }
 
 export function summarize(setup, counts) {
@@ -140,7 +182,7 @@ export function summarize(setup, counts) {
   const total = blank();
   const rooms = allRooms(setup, counts).map((r) => {
     const room = counts?.[r.id];
-    const rows = roomCats(r, room).map((c) => calcRow(r.cats[c], room, c));
+    const rows = roomCats(r, room, counts?.[checkId(r.id)]).map((c) => calcRow(r.cats[c], room, c));
     for (const row of rows) {
       for (const t of [byCat[row.cat], total]) {
         for (const f of ['seats', 'sent', 'returned', 'present', 'used']) t[f] += row[f] ?? 0;
@@ -417,7 +459,8 @@ export const stamp = (ms) => {
 
 export function masterCsv(setup, counts) {
   const sum = summarize(setup, counts);
-  const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by']];
+  const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by', ...Object.keys(ROUNDS).flatMap((k) => ['received', 'difference', 'check', 'brought by', 'received by'].map((x) => `${ROUND_NAME[k]} ${x}`))]];
+  const checks = checkIns(setup, counts);
   for (const r of sum.rooms) {
     for (const row of r.rows) {
       const mine = r.conflicts.filter((c) => c.cat === row.cat);
@@ -427,6 +470,10 @@ export function masterCsv(setup, counts) {
         row.used, row.unaccounted, row.extra, status,
         mine.map((c) => `${FIELD_NAME[c.field]}: ${c.heads.map((h) => `${h.v ?? 'blank'} (${h.by}, ${stamp(h.at)})`).join(' or ')}`).join('; '),
         r.notes.map((n) => `${n.by}: ${n.t}`).join(' | '), stamp(r.last?.at), r.last?.by || '',
+        ...Object.keys(ROUNDS).flatMap((round) => {
+          const u = checks.find((k) => k.round === round && k.room.id === r.id && k.rows.some((y) => y.cat === row.cat)), x = u?.rows.find((y) => y.cat === row.cat);
+          return [x?.got ?? null, x?.diff ?? null, u ? CHECK_STATE[u.state] : '', x?.broughtBy || '', u?.receivers.join(', ') || ''];
+        }),
       ]);
     }
   }

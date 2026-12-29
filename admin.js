@@ -1,8 +1,9 @@
 import { createStore } from './sync.js';
-import { allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { checkIns, ROUND_NAME, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
-import { roomSheets, summaryPages, printPages } from './print.js';
+import { checkIn } from './check-in.js';
+import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
@@ -13,6 +14,7 @@ const drawHelp = helpDesk($('#help'), store);
 const work = roomEditor($('#workroom'), store, { control: true });
 const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
+const drawCheck = checkIn($('#check'), store);
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
@@ -59,7 +61,7 @@ function teamCard(rooms) {
 
 function drawLive() {
   const sum = summarize(store.setup, store.counts), t = sum.total;
-  const done = sum.rooms.filter((r) => r.complete).length;
+  const done = sum.rooms.filter((r) => r.complete).length, late = checkIns(store.setup, store.counts).filter((u) => u.state === 'bad');
   const line = (name, x) => `<tr><th scope="row">${name}</th><td>${x.seats}</td><td>${x.sent}</td><td>${x.returned}</td><td>${x.present}</td><td>${x.used}</td><td class="${x.unaccounted ? 'bad' : ''}">${x.unaccounted}</td></tr>`;
   const rooms = sum.rooms.filter(FILTERS[filter][1]);
   paint($('#live'), `<div class="tiles">
@@ -70,6 +72,7 @@ function drawLive() {
       `<div class="settle"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
+    ${late.length ? `<div class="banner bad"><p><b>Papers handed over do not match the volunteer's count:</b> ${late.map((u) => `${esc(u.room.name)} (${ROUND_NAME[u.round].toLowerCase()})`).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
     ${teamCard(sum.rooms)}
     <div class="scroll"><table class="data totals"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
       <tbody>${CATS.map((c) => line(catMark(c) + CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line('All', t)}</tfoot></table></div>
@@ -112,8 +115,8 @@ function drawPlan() {
       <div class="row"><label class="button">Open a seat plan (CSV or JSON)<input type="file" accept=".csv,.txt,.json,text/csv,application/json" data-csv hidden></label><button data-do="csvsample">Save an example CSV</button></div>
       <div class="scroll"><table class="data edit"><thead><tr><th>Room</th><th>Location</th><th>Location in Bangla</th>${CATS.map((c) => `<th>${catMark(c)}${CAT_NAME[c]}</th>`).join('')}<th></th></tr></thead><tbody>
       ${draft.rooms.map((r, i) => {
-        const room = store.room(r.id), used = roomHasData(room), cell = (k, v, label) => `<td><input aria-label="${label}, room ${esc(r.name)}" data-row="${i}" data-col="${k}" data-keep="r${i}.${k}" value="${esc(v)}"></td>`;
-        return `<tr>${cell('name', r.name, 'Room')}${cell('where', r.where, 'Location')}${cell('whereBn', r.whereBn, 'Location in Bangla')}${CATS.map((c) => { const lock = catHasNumbers(room, c); return `<td class="${lock ? 'lock' : ''}"><input aria-label="${CAT_NAME[c]} rolls, room ${esc(r.name)}" placeholder="Rolls" data-row="${i}" data-col="${c}" data-keep="r${i}.${c}" value="${esc(r.text[c])}"><input aria-label="${CAT_NAME[c]} seats, room ${esc(r.name)}" placeholder="Seats" inputmode="numeric" maxlength="4" data-row="${i}" data-seats="${c}" data-keep="r${i}.${c}.n" value="${esc(r.seats[c])}">${lock ? '<small>Locked</small>' : ''}</td>`; }).join('')}
+        const room = store.room(r.id), used = hasCounts(r.id), cell = (k, v, label) => `<td><input aria-label="${label}, room ${esc(r.name)}" data-row="${i}" data-col="${k}" data-keep="r${i}.${k}" value="${esc(v)}"></td>`;
+        return `<tr>${cell('name', r.name, 'Room')}${cell('where', r.where, 'Location')}${cell('whereBn', r.whereBn, 'Location in Bangla')}${CATS.map((c) => { const lock = catLocked(r.id, c); return `<td class="${lock ? 'lock' : ''}"><input aria-label="${CAT_NAME[c]} rolls, room ${esc(r.name)}" placeholder="Rolls" data-row="${i}" data-col="${c}" data-keep="r${i}.${c}" value="${esc(r.text[c])}"><input aria-label="${CAT_NAME[c]} seats, room ${esc(r.name)}" placeholder="Seats" inputmode="numeric" maxlength="4" data-row="${i}" data-seats="${c}" data-keep="r${i}.${c}.n" value="${esc(r.seats[c])}">${lock ? '<small>Locked</small>' : ''}</td>`; }).join('')}
           <td>${used ? '' : `<button class="link" data-del="${i}">Remove</button>`}</td></tr>`;
       }).join('')}</tbody></table></div><button data-do="addroom">Add a room</button></div>
     ${planMessage ? `<div class="banner ${planMessage.ok ? 'good' : 'bad'}">${planMessage.lines.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
@@ -122,6 +125,8 @@ function drawPlan() {
       <button data-do="fresh">Start fresh</button></div>`);
 }
 
+const catLocked = (id, c) => catHasNumbers(store.room(id), c) || catChecked(store.room(checkId(id)), c);
+const hasCounts = (id) => roomHasData(store.room(id)) || CATS.some((c) => catChecked(store.room(checkId(id)), c));
 function planFromDraft() {
   const lines = [], ids = new Set(), rooms = [];
   for (const r of draft.rooms) {
@@ -139,14 +144,14 @@ function planFromDraft() {
       const text = r.text[c].trim(), seats = toLatinDigits(r.seats[c]).trim();
       if (seats && !/^\d{1,4}$/.test(seats)) lines.push(`Room ${name}, ${CAT_NAME[c]}: seats "${seats}" is not a number.`);
       if (!text && !seats) {
-        if (catHasNumbers(store.room(id), c)) lines.push(`Room ${name}: ${CAT_NAME[c]} already has counts, so it cannot be removed.`);
+        if (catLocked(id, c)) lines.push(`Room ${name}: ${CAT_NAME[c]} already has counts, so it cannot be removed.`);
         continue;
       }
       try { cats[c] = { rolls: parseRanges(text), ...(seats ? { seats: +seats } : {}) }; } catch (e) { lines.push(`Room ${name}, ${CAT_NAME[c]}: ${e.message}`); }
     }
     rooms.push({ id, name, where: r.where.trim(), whereBn: r.whereBn.trim(), cats });
   }
-  for (const r of store.setup.rooms) if (!ids.has(r.id) && roomHasData(store.room(r.id))) lines.push(`Room ${r.name} already has counts, so it cannot be removed.`);
+  for (const r of store.setup.rooms) if (!ids.has(r.id) && hasCounts(r.id)) lines.push(`Room ${r.name} already has counts, so it cannot be removed.`);
   const times = {};
   for (const c of CATS) {
     const t = draft.times[c];
@@ -174,7 +179,7 @@ function drawFiles() {
   const c = summarize(store.setup, store.counts).conflicts;
   paint($('#files'), `${c ? `<p class="banner bad">${c} ${c === 1 ? 'conflict is' : 'conflicts are'} not settled. Printed pages will carry a warning.</p>` : ''}
     <div class="card"><h2>Print or save as PDF</h2><p class="quiet">Choose "Save as PDF" in the print screen to keep a file.</p>
-      <div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
+      <div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover lists</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
     <div class="card"><h2>Spreadsheet</h2><div class="row"><button data-do="csv">Save master CSV</button></div></div>
     <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled.</p>
       <div class="row"><button data-do="share">Send file</button><button data-do="save">Save file</button><label class="button">Open files<input type="file" multiple data-import hidden></label></div>
@@ -189,11 +194,11 @@ const draw = redraw(() => {
   const named = !!store.who.name;
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
-  for (const k of ['live', 'work', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
+  for (const k of ['live', 'work', 'check', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
   if (!named) { $('#help').hidden = true; return; }
   drawHelp();
   store.work(myRoom());
-  ({ live: drawLive, work: drawWork, plan: drawPlan, files: drawFiles })[tab]();
+  ({ live: drawLive, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles })[tab]();
   if (dialog.open) editor.draw();
 });
 
@@ -225,6 +230,7 @@ const actions = {
   mine: () => store.settleSetup(true),
   'p-one': () => printPages(roomSheets(store.setup, store.counts, [work.id], (id) => store.configured && store.isUnsent(id))),
   'p-sum': () => printPages(summaryPages(store.setup, store.counts)),
+  'p-check': () => printPages(checkPages(store.setup, store.counts)),
   'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true })),
   'p-all': () => printPages(roomSheets(store.setup, store.counts)),
   'p-blank': () => printPages(roomSheets(store.setup, {})),
