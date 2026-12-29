@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, deleteDoc, getDocs, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, getDocs, collection, serverTimestamp } from 'firebase/firestore';
 let env;
 const V = 'volunteer-code-1', C = 'control-code-1';
 const as = (u) => (u ? env.authenticatedContext(u) : env.unauthenticatedContext()).firestore();
@@ -35,6 +35,17 @@ test('access rules', async () => {
   await assertSucceeds(setDoc(doc(as('c'), 'portal/current'), { json: '{}', rev: 1 }));
   await assertFails(setDoc(doc(as('c'), 'portal/current'), { json: '{}', rev: 1 }));
   await assertSucceeds(getDoc(doc(as('v'), 'portal/current')));
+});
+test('who is working', async () => {
+  const mine = (u, id = u, x = {}) => setDoc(doc(as(u), 'events/e/presence', id), { name: u, room: 'r', state: 'here', at: serverTimestamp(), ...x });
+  await assertSucceeds(mine('v'));
+  await assertFails(mine('v', 'c'));
+  await assertFails(mine('nobody'));
+  await assertFails(mine('v', 'v', { at: new Date(2030, 1) }));
+  await assertFails(mine('v', 'v', { state: 'x' }));
+  await assertFails(mine('v', 'v', { phone: '1' }));
+  await assertFails(getDocs(collection(as('v'), 'events/e/presence')));
+  await assertSucceeds(getDocs(collection(as('c'), 'events/e/presence')));
 });
 test('changing a code shuts out people with the old one', async () => {
   await codes({ volunteer: 'brand-new-code', control: C });

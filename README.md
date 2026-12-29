@@ -75,6 +75,11 @@ Each number remembers which earlier edits it replaced. If two people change the 
 - Unaccounted = Sent − Returned − Present
 - The total adds the size of each room's difference, so +2 and −2 do not cancel.
 
+## Who is working
+The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Seat helper phones are not listed, because that page has no sign-in.
+
+This needs the rules in `firestore.rules` to be published. With older rules, everything else works as before.
+
 ## Free limits
 Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use the database. If the limit is reached, the site keeps working from the phone and files.
 

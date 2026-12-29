@@ -48,6 +48,7 @@ function route() {
 }
 const draw = redraw(() => {
   if (!store.setup) return;
+  $('#loading')?.remove();
   drawStatus(store); drawJoin(); route(); drawRooms(); drawFiles();
 });
 
@@ -63,4 +64,4 @@ $('#files').addEventListener('click', (e) => {
 $('#files').addEventListener('change', async (e) => {
   if ('import' in e.target.dataset) { results = await importFiles(store, [...e.target.files]); e.target.value = ''; draw(); }
 });
-store.start().then(offlineReady, (e) => { $('#alerts').innerHTML = `<p class="banner bad">${esc(e.message)} Open this page once with internet.</p>`; });
+store.start().then(offlineReady, (e) => { $('#loading')?.remove(); $('#alerts').innerHTML = `<p class="banner bad">${esc(e.message)} Open this page once with internet.</p>`; });

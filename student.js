@@ -1,7 +1,7 @@
 import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
 
 const T = {
-  bn: {
+  bn: { org: 'বাংলাদেশ গণিত অলিম্পিয়াড',
     title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
     sample: 'এটি নমুনা তথ্য। আসল আসন বিন্যাস এখনো দেওয়া হয়নি, তাই এই রুম ও সময় ব্যবহার করবে না।',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
@@ -13,7 +13,7 @@ const T = {
     fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
-  en: {
+  en: { org: 'Bangladesh Mathematical Olympiad',
     title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
     sample: 'This is sample data. The real seat plan is not here yet, so do not use these rooms or times.',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',

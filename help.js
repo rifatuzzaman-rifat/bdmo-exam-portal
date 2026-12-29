@@ -3,7 +3,7 @@
 import { CATS, CAT_NAME, CAT_NAME_BN, catMark, cleanSetup, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
 
 const T = {
-  bn: {
+  bn: { org: 'বাংলাদেশ গণিত অলিম্পিয়াড', home: 'প্রথম পাতা',
     title: 'আসন সহায়ক', other: 'English', roll: 'পরীক্ষার্থীর রোল নম্বর', next: 'পরের জন', report: 'রুমের হিসাব', student: 'পরীক্ষার্থীদের পাতা', and: ' ও ', or: ' বা ',
     sample: 'এটি নমুনা তথ্য। আসল আসন বিন্যাস এখনো দেওয়া হয়নি।',
     all: 'সব ক্যাটাগরি', now: (t) => `এখন ${t}`, test: 'পরীক্ষামূলক সময়', soon: (n) => `শুরু হতে ${n} বাকি`, begun: (n) => `${n} আগে শুরু হয়েছে`, over: 'পরীক্ষা শেষ',
@@ -13,7 +13,7 @@ const T = {
     other_: 'অন্য পর্বের রুম', wrong: 'এই পর্বে রোলটি নেই। প্রবেশপত্রে ক্যাটাগরি দেখে নাও:', none: (r) => `রোল ${r} তালিকায় নেই। নম্বরটি আবার মিলিয়ে দেখো, না হলে হেল্প ডেস্কে পাঠাও।`, bad: 'রোল নম্বরটি ঠিক নয়।',
     ready: 'ইন্টারনেট ছাড়াও চলবে', old: 'ইন্টারনেট নেই, শেষবারের তালিকা দেখানো হচ্ছে', fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।', h: 'ঘণ্টা', m: 'মিনিট',
   },
-  en: {
+  en: { org: 'Bangladesh Mathematical Olympiad', home: 'Home',
     title: 'Seat helper', other: 'বাংলা', roll: "Student's roll number", next: 'Next', report: 'Room report', student: 'Student page', and: ' and ', or: ' or ',
     sample: 'This is sample data. The real seat plan is not here yet.',
     all: 'All categories', now: (t) => `Now ${t}`, test: 'Test time', soon: (n) => `Starts in ${n}`, begun: (n) => `Started ${n} ago`, over: 'Exam over',
