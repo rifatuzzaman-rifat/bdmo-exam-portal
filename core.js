@@ -1,0 +1,376 @@
+// Pure logic shared by every page. No DOM, storage or network access here.
+
+export const CATS = ['P', 'J', 'S', 'HS'];
+export const CAT_NAME = { P: 'Primary', J: 'Junior', S: 'Secondary', HS: 'Higher Secondary' };
+export const CAT_NAME_BN = { P: 'প্রাইমারি', J: 'জুনিয়র', S: 'সেকেন্ডারি', HS: 'হায়ার সেকেন্ডারি' };
+export const FIELDS = ['seats', 'sent', 'returned', 'present'];
+export const FIELD_NAME = { seats: 'Seats', sent: 'Sent', returned: 'Returned', present: 'Present' };
+export const MAX_COUNT = 9999;
+
+export const uid = () => {
+  const b = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(b, (x) => (x % 36).toString(36)).join('') + (Date.now() % 1679616).toString(36);
+};
+export const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const toLatinDigits = (s) => String(s ?? '').replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
+export const toBanglaDigits = (s) => String(s ?? '').replace(/[0-9]/g, (d) => String.fromCharCode(0x09e6 + +d));
+
+// ---------------------------------------------------------------------------
+// Counts. Each number is a small register: h = current value(s), s = ids of the
+// edits those values replaced. Merging two copies keeps every value that the
+// other copy had not seen. More than one different value left is a conflict.
+// The same merge is used for live sync, two tabs and imported files, and gives
+// the same answer in any order.
+
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const cleanInt = (v) => (Number.isInteger(v) && v >= 0 && v <= MAX_COUNT ? v : null);
+const cleanStr = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+const ID = /^[a-z0-9]{1,24}$/;
+
+function cleanReg(r) {
+  const h = (Array.isArray(r?.h) ? r.h : [])
+    .filter((x) => x && ID.test(x.id))
+    .map((x) => ({ id: x.id, v: cleanInt(x.v), by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0 }));
+  const s = (Array.isArray(r?.s) ? r.s : []).filter((x) => typeof x === 'string' && ID.test(x));
+  return { h, s };
+}
+
+export function mergeReg(a, b) {
+  const seen = new Set([...(a?.s || []), ...(b?.s || [])]);
+  const heads = new Map();
+  for (const x of [...(a?.h || []), ...(b?.h || [])]) if (!seen.has(x.id)) heads.set(x.id, x);
+  return { h: [...heads.values()].sort((x, y) => cmp(x.id, y.id)), s: [...seen].sort() };
+}
+
+// seenIds: the edits the person could see when they typed. Values that arrived
+// meanwhile are kept, so they surface as a conflict instead of vanishing.
+export function setReg(reg, v, by, at = Date.now(), seenIds = null) {
+  const r = reg || { h: [], s: [] };
+  const replaced = r.h.map((x) => x.id).filter((id) => !seenIds || seenIds.includes(id));
+  return mergeReg(r, { h: [{ id: uid(), v: cleanInt(v), by: cleanStr(by, 60), at }], s: replaced });
+}
+
+const latest = (reg) => (reg?.h || []).reduce((m, x) => (!m || x.at > m.at || (x.at === m.at && x.id > m.id) ? x : m), null);
+export const regValue = (reg) => latest(reg)?.v ?? null;
+export const isConflict = (reg) => new Set((reg?.h || []).map((x) => x.v)).size > 1;
+
+export const emptyRoom = () => ({ f: {}, n: {} });
+const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present)$/;
+
+export function cleanRoom(r) {
+  const out = emptyRoom();
+  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k]), null);
+  for (const id of Object.keys(r?.n || {}).sort()) {
+    const x = r.n[id];
+    if (ID.test(id) && x) out.n[id] = { by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0, t: cleanStr(x.t, 500) };
+  }
+  return out;
+}
+
+export function mergeRoom(a, b) {
+  const x = cleanRoom(a), y = cleanRoom(b), out = emptyRoom();
+  for (const k of [...new Set([...Object.keys(x.f), ...Object.keys(y.f)])].sort()) out.f[k] = mergeReg(x.f[k], y.f[k]);
+  // A note never changes after it is written, so joining is a plain union.
+  for (const id of [...new Set([...Object.keys(x.n), ...Object.keys(y.n)])].sort()) out.n[id] = x.n[id] || y.n[id];
+  return out;
+}
+
+export function mergeCounts(a, b) {
+  const out = {};
+  for (const id of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) out[id] = mergeRoom(a?.[id], b?.[id]);
+  return out;
+}
+
+export const packRoom = (r) => JSON.stringify(cleanRoom(r));
+export const notesOf = (room) => Object.entries(room?.n || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.at - b.at || cmp(a.id, b.id));
+
+export function conflictsIn(room) {
+  return Object.keys(room?.f || {}).filter((k) => isConflict(room.f[k])).map((key) => {
+    const [cat, field] = key.split('.');
+    return { key, cat, field, heads: [...room.f[key].h].sort((a, b) => a.at - b.at) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Totals
+
+// Real rolls are sparse six-digit numbers, so the width of a range says nothing about
+// how many students sit there. Seats are known only if someone gave the number, or if
+// the plan lists every roll one by one.
+export const isExact = (setupCat) => !!setupCat?.rolls?.length && setupCat.rolls.every(([a, b]) => a === b);
+export const plannedSeats = (setupCat) => setupCat?.seats ?? (isExact(setupCat) ? setupCat.rolls.length : null);
+export const catHasNumbers = (room, cat) => FIELDS.some((f) => regValue(room?.f?.[`${cat}.${f}`]) !== null || isConflict(room?.f?.[`${cat}.${f}`]));
+export const roomHasData = (room) => CATS.some((c) => catHasNumbers(room, c)) || Object.keys(room?.n || {}).length > 0;
+
+// Categories in the plan, plus any that already hold numbers, so nothing entered is ever hidden.
+export const roomCats = (setupRoom, room) => CATS.filter((c) => setupRoom?.cats?.[c] || catHasNumbers(room, c));
+
+export function calcRow(setupCat, room, cat) {
+  const get = (f) => regValue(room?.f?.[`${cat}.${f}`]);
+  const seats = get('seats') ?? plannedSeats(setupCat);
+  const sent = get('sent'), returned = get('returned'), present = get('present');
+  const used = sent !== null && returned !== null ? sent - returned : null;
+  const unaccounted = used !== null && present !== null ? used - present : null;
+  return {
+    cat, seats, sent, returned, present, used, unaccounted,
+    extra: sent !== null && seats !== null ? sent - seats : null,
+    conflict: FIELDS.some((f) => isConflict(room?.f?.[`${cat}.${f}`])),
+  };
+}
+
+// Rooms in the plan first, then rooms that only exist in the counts.
+export function allRooms(setup, counts) {
+  const planned = setup?.rooms || [];
+  const known = new Set(planned.map((r) => r.id));
+  const extra = Object.keys(counts || {}).filter((id) => !known.has(id) && roomHasData(counts[id])).sort()
+    .map((id) => ({ id, name: id, where: 'Not in the seat plan', cats: {}, unplanned: true }));
+  return [...planned, ...extra];
+}
+
+export function summarize(setup, counts) {
+  const blank = () => ({ seats: 0, sent: 0, returned: 0, present: 0, used: 0, unaccounted: 0, incomplete: 0 });
+  const byCat = Object.fromEntries(CATS.map((c) => [c, blank()]));
+  const total = blank();
+  const rooms = allRooms(setup, counts).map((r) => {
+    const room = counts?.[r.id];
+    const rows = roomCats(r, room).map((c) => calcRow(r.cats[c], room, c));
+    for (const row of rows) {
+      for (const t of [byCat[row.cat], total]) {
+        for (const f of ['seats', 'sent', 'returned', 'present', 'used']) t[f] += row[f] ?? 0;
+        t.unaccounted += Math.abs(row.unaccounted ?? 0); // +2 and -2 must not cancel out
+        if (row.unaccounted === null) t.incomplete++;
+      }
+    }
+    const heads = Object.values(room?.f || {}).flatMap((x) => x.h);
+    const last = [...heads, ...notesOf(room)].reduce((m, x) => (!m || x.at > m.at ? x : m), null);
+    return {
+      ...r, rows, conflicts: conflictsIn(room), notes: notesOf(room), last,
+      started: roomHasData(room),
+      complete: rows.length > 0 && rows.every((x) => x.unaccounted !== null),
+      mismatch: rows.reduce((t, x) => t + Math.abs(x.unaccounted ?? 0), 0),
+    };
+  });
+  return { rooms, byCat, total, conflicts: rooms.reduce((t, r) => t + r.conflicts.length, 0) };
+}
+
+// ---------------------------------------------------------------------------
+// Seat plan
+
+export function parseRanges(text) {
+  const out = [];
+  for (const part of toLatinDigits(text).split(/[,;،\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d{1,9})(?:\s*(?:-|–|—|to)\s*(\d{1,9}))?$/i);
+    if (!m) throw new Error(`"${part}" is not a roll range. Write it like 1-40.`);
+    const a = +m[1], b = m[2] === undefined ? a : +m[2];
+    if (b < a) throw new Error(`"${part}" runs backwards.`);
+    out.push([a, b]);
+  }
+  return out.sort((x, y) => x[0] - y[0]);
+}
+export const formatRanges = (rolls) => (rolls || []).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(', ');
+
+export const rollsLabel = (rolls) => (rolls?.length > 4 ? `${rolls[0][0]} to ${rolls.at(-1)[1]} (${isExact({ rolls }) ? `${rolls.length} rolls` : `${rolls.length} ranges`})` : formatRanges(rolls));
+
+export const roomIdFor = (name) =>
+  toLatinDigits(name).toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
+export function checkPlan(rooms) {
+  const problems = [], ids = new Set(), names = new Set();
+  for (const r of rooms) {
+    if (!r.id || !r.name?.trim()) problems.push('A room has no name.');
+    if (ids.has(r.id) || names.has(r.name)) problems.push(`Room ${r.name} is listed twice.`);
+    ids.add(r.id); names.add(r.name);
+    if (!Object.keys(r.cats || {}).length) problems.push(`Room ${r.name} has no category.`);
+  }
+  for (const c of CATS) {
+    const all = rooms.flatMap((r) => (r.cats?.[c]?.rolls || []).map(([a, b]) => ({ a, b, room: r.name }))).sort((x, y) => x.a - y.a);
+    let widest = null;
+    for (const x of all) {
+      if (widest && x.a <= widest.b) problems.push(`${CAT_NAME[c]} roll ${x.a} is in both room ${widest.room} and room ${x.room}.`);
+      if (!widest || x.b > widest.b) widest = x;
+    }
+  }
+  return problems;
+}
+
+export function cleanSetup(s) {
+  const e = s?.event;
+  if (!e || typeof e.id !== 'string' || !/^[a-z0-9-]{1,60}$/.test(e.id) || !Array.isArray(s.rooms)) throw new Error('The seat plan is not valid.');
+  const times = {};
+  for (const c of CATS) {
+    const t = s.times?.[c];
+    if (t && /^\d\d:\d\d$/.test(t.start)) times[c] = { start: t.start, ...(/^\d\d:\d\d$/.test(t.end) ? { end: t.end } : {}) };
+  }
+  return {
+    sample: !!s.sample,
+    rev: Number.isInteger(s.rev) ? s.rev : 0,
+    by: cleanStr(s.by, 60),
+    at: Number.isFinite(s.at) ? s.at : 0,
+    event: {
+      id: e.id, name: cleanStr(e.name, 120), nameBn: cleanStr(e.nameBn, 120), venue: cleanStr(e.venue, 160),
+      venueBn: cleanStr(e.venueBn, 160), date: /^\d{4}-\d\d-\d\d$/.test(e.date) ? e.date : '',
+    },
+    times,
+    rooms: s.rooms.slice(0, 500).map((r) => {
+      const cats = {};
+      for (const c of CATS) {
+        const x = r?.cats?.[c];
+        if (!x) continue;
+        const rolls = (Array.isArray(x.rolls) ? x.rolls : [])
+          .filter((p) => Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= p[0]).map((p) => [p[0], p[1]]);
+        cats[c] = { rolls, ...(cleanInt(x.seats) !== null ? { seats: x.seats } : {}) };
+      }
+      return { id: String(r?.id ?? '').replaceAll('/', '-').slice(0, 60), name: cleanStr(String(r?.name ?? ''), 60), where: cleanStr(r?.where, 120), whereBn: cleanStr(r?.whereBn, 120), cats };
+    }).filter((r) => r.id && r.id !== '.' && r.id !== '..' && !/^__.*__$/.test(r.id)),
+  };
+}
+
+// What students see: everything except who edited the plan and when.
+export function publicPlan(setup) {
+  const { sample, event, times, rooms } = cleanSetup(setup);
+  return { sample, event, times, rooms };
+}
+
+export function planFromCsv(text) {
+  const rows = parseCsv(text).filter((r) => r.some((x) => x.trim()));
+  const head = (rows.shift() || []).map((x) => x.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const iRoom = col('room', 'room no', 'room number'), iCat = col('category', 'cat'), iFrom = col('from', 'roll from', 'start', 'roll', 'roll no', 'roll number'),
+    iSeats = col('seats', 'students'), iTo = col('to', 'roll to', 'end'), iWhere = col('location', 'where', 'floor', 'building'), iWhereBn = col('location bangla');
+  if (iRoom < 0 || iCat < 0 || iFrom < 0) throw new Error('The first line needs Room, Category, From and To, or Room, Category and Roll with one student on each line. Location and Seats are optional.');
+  const rooms = new Map();
+  rows.forEach((r, n) => {
+    const name = (r[iRoom] || '').trim(), cat = findCat(r[iCat]);
+    if (!name) throw new Error(`Line ${n + 2} has no room.`);
+    if (!cat) throw new Error(`Line ${n + 2}: category "${r[iCat] || ''}" should be P, J, S or HS.`);
+    const id = roomIdFor(name);
+    if (!rooms.has(id)) rooms.set(id, { id, name, where: '', whereBn: '', cats: {} });
+    const room = rooms.get(id);
+    if (iWhere >= 0 && r[iWhere]?.trim()) room.where = r[iWhere].trim();
+    if (iWhereBn >= 0 && r[iWhereBn]?.trim()) room.whereBn = r[iWhereBn].trim();
+    const c = (room.cats[cat] ||= { rolls: [] });
+    c.rolls.push(...parseRanges(`${r[iFrom]}-${r[iTo]?.trim() || r[iFrom]}`));
+    const seats = iSeats >= 0 ? toLatinDigits(r[iSeats]).trim() : '';
+    if (seats && !/^\d{1,4}$/.test(seats)) throw new Error(`Line ${n + 2}: seats "${r[iSeats]}" is not a number.`);
+    if (seats) c.seats = (c.seats || 0) + +seats;
+    c.rolls.sort((x, y) => x[0] - y[0]);
+  });
+  return [...rooms.values()];
+}
+
+// Reads the seat plan file used in 2026: categories, each with a time and room ranges.
+export function planFromJson(text) {
+  let j;
+  try { j = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { throw new Error('This file is not complete JSON.'); }
+  if (Array.isArray(j?.rooms)) { const s = cleanSetup({ ...j, event: j.event || { id: 'x' } }); return { rooms: s.rooms, times: s.times }; }
+  if (!j?.categories) throw new Error('This file has no categories.');
+  const rooms = new Map(), times = {};
+  for (const [key, x] of Object.entries(j.categories)) {
+    const cat = findCat(key) || findCat(x.label);
+    if (!cat) throw new Error(`Category "${key}" should be Primary, Junior, Secondary or Higher Secondary.`);
+    const t = String(x.time || '').match(/(\d{1,2}):(\d\d)\s*(AM|PM)/i);
+    if (t) times[cat] = { start: `${String((+t[1] % 12) + (/pm/i.test(t[3]) ? 12 : 0)).padStart(2, '0')}:${t[2]}` };
+    for (const r of x.ranges || []) {
+      const m = String(r.room || '').match(/^(.*?)\s*(?:\((.*)\))?\s*$/), name = m[1], id = roomIdFor(name);
+      if (!id) throw new Error(`${x.label || key} has a range with no room.`);
+      if (!rooms.has(id)) rooms.set(id, { id, name, where: m[2] || '', whereBn: '', cats: {} });
+      const c = (rooms.get(id).cats[cat] ||= { rolls: [] });
+      c.rolls.push(...parseRanges(`${r.start}-${r.end}`));
+      c.rolls.sort((a, b) => a[0] - b[0]);
+      if (cleanInt(r.seats) !== null) c.seats = (c.seats || 0) + r.seats;
+    }
+  }
+  return { rooms: [...rooms.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })), times };
+}
+export const planFromFile = (text) => (/^\s*\{/.test(String(text).replace(/^\uFEFF/, '')) ? planFromJson(text) : { rooms: planFromCsv(text), times: {} });
+
+export function findCat(text) {
+  const t = String(text || '').trim().toLowerCase().replace(/[^\p{L}\p{M}]/gu, '');
+  const map = { p: 'P', primary: 'P', j: 'J', junior: 'J', s: 'S', secondary: 'S', h: 'HS', hs: 'HS', highersecondary: 'HS' };
+  for (const c of CATS) map[CAT_NAME_BN[c].replace(/[^\p{L}\p{M}]/gu, '')] = c;
+  return map[t] || null;
+}
+
+// Reads "12", "১২", "0012", "P-12" and "HS 12".
+export function parseRoll(text) {
+  const t = toLatinDigits(text).trim();
+  const m = t.match(/^([\p{L}\p{M}]*)[\s\-_/.]*(\d{1,9})$/u);
+  if (!m) return null;
+  const cat = m[1] ? findCat(m[1]) : null;
+  if (m[1] && !cat) return null;
+  return { cat, roll: +m[2] };
+}
+
+export function lookup(plan, cat, roll) {
+  const inCat = (c) => plan.rooms.find((r) => r.cats[c]?.rolls.some(([a, b]) => roll >= a && roll <= b));
+  return { room: inCat(cat) || null, exact: plan.rooms.every((r) => !r.cats[cat]?.rolls.length || isExact(r.cats[cat])), others: CATS.filter((c) => c !== cat && inCat(c)) };
+}
+
+// ---------------------------------------------------------------------------
+// CSV
+
+export function parseCsv(text) {
+  const src = String(text).replace(/^\uFEFF/, '');
+  const sep = src.split('\n', 1)[0].includes('\t') ? '\t' : ',';
+  const rows = [[]];
+  let cell = '', quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"' && src[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && !cell) quoted = true;
+    else if (c === sep) { rows.at(-1).push(cell); cell = ''; }
+    else if (c === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); }
+    else if (c !== '\r') cell += c;
+  }
+  rows.at(-1).push(cell);
+  return rows;
+}
+
+const csvCell = (v) => {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; // stop spreadsheets running notes as formulas
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export const stamp = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+export function masterCsv(setup, counts) {
+  const sum = summarize(setup, counts);
+  const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by']];
+  for (const r of sum.rooms) {
+    for (const row of r.rows) {
+      const mine = r.conflicts.filter((c) => c.cat === row.cat);
+      const status = mine.length ? 'CONFLICT' : row.unaccounted === null ? 'Incomplete' : row.unaccounted ? 'Mismatch' : 'OK';
+      lines.push([
+        setup.event.name, r.name, r.where, CAT_NAME[row.cat], rollsLabel(r.cats[row.cat]?.rolls), row.seats, row.sent, row.returned, row.present,
+        row.used, row.unaccounted, row.extra, status,
+        mine.map((c) => `${FIELD_NAME[c.field]}: ${c.heads.map((h) => `${h.v ?? 'blank'} (${h.by}, ${stamp(h.at)})`).join(' or ')}`).join('; '),
+        r.notes.map((n) => `${n.by}: ${n.t}`).join(' | '), stamp(r.last?.at), r.last?.by || '',
+      ]);
+    }
+  }
+  return '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+// ---------------------------------------------------------------------------
+// Backup files
+
+export function makeBundle(setup, counts, by) {
+  return JSON.stringify({ kind: 'bdmo-portal', v: 1, by, at: Date.now(), setup, counts });
+}
+export function readBundle(text) {
+  let b;
+  try { b = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { throw new Error('This file is damaged or is not a portal file.'); }
+  if (b?.kind !== 'bdmo-portal' || b.v !== 1) throw new Error('This is not a BdMO portal file.');
+  const counts = {};
+  for (const [id, r] of Object.entries(b.counts || {})) if (!['__proto__', 'constructor', 'prototype'].includes(id)) counts[id] = cleanRoom(r);
+  return { by: cleanStr(b.by, 60), at: b.at, setup: cleanSetup(b.setup), counts };
+}

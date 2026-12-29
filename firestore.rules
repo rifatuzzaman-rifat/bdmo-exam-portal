@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The access codes live in private/codes. Only the Firebase console can see or change them.
+    function codes() {
+      return get(/databases/$(database)/documents/private/codes).data;
+    }
+    function codeIsRight(role, code) {
+      return role in ['volunteer', 'control']
+        && code is string && code.size() >= 8
+        && code == codes()[role];
+    }
+    // Checked on every request, so changing a code signs everyone with the old one out.
+    function hasRole(roles) {
+      let m = get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
+      return m.role in roles && codeIsRight(m.role, m.code);
+    }
+    function staff() { return request.auth != null && hasRole(['volunteer', 'control']); }
+    function control() { return request.auth != null && hasRole(['control']); }
+
+    match /members/{uid} {
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && codeIsRight(request.resource.data.role, request.resource.data.code);
+    }
+
+    match /portal/current {
+      allow get: if staff();
+      allow create, update: if control()
+        && request.resource.data.keys().hasOnly(['json', 'rev', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 400000
+        && request.resource.data.rev is int
+        && (resource == null || request.resource.data.rev > resource.data.rev);
+    }
+
+    match /events/{eventId}/counts/{roomId} {
+      allow read: if staff();
+      allow create, update: if staff()
+        && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 200000;
+    }
+
+    // Everything else, including private/codes, is closed. Nothing can be deleted from the site.
+  }
+}

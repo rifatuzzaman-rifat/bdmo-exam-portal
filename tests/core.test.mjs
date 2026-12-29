@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as c from '../core.js';
+import { version } from '../tools/stamp.mjs';
+
+const old = readFileSync(new URL('plan-2026.json', import.meta.url), 'utf8');
+const plan = c.planFromJson(old);
+const put = (room, key, v, by = 'A', at = 1) => c.mergeRoom(room, { f: { [key]: c.setReg(room?.f?.[key], v, by, at) }, n: {} });
+
+test('reads the 2026 seat plan', () => {
+  assert.equal(plan.rooms.length, 19);
+  assert.equal(plan.times.P.start, '09:45');
+  assert.deepEqual(c.checkPlan(plan.rooms), []);
+  assert.equal(c.lookup(plan, 'P', 114462).room.name, 'S 401');
+  assert.equal(c.lookup(plan, 'P', 540000).room, null, 'rolls between two rooms belong to nobody');
+  assert.equal(c.lookup(plan, 'J', 751582).room.name, 'S 309');
+  assert.equal(c.plannedSeats(plan.rooms[0].cats.J), null, 'a range must not be read as a seat count');
+});
+test('roll input accepts Bangla digits and prefixes', () => {
+  assert.deepEqual(c.parseRoll('১১৪৪৬২'), { cat: null, roll: 114462 });
+  assert.deepEqual(c.parseRoll(' HS-0012 '), { cat: 'HS', roll: 12 });
+  assert.deepEqual(c.parseRoll('জুনিয়র ১২'), { cat: 'J', roll: 12 });
+  for (const bad of ['', 'abc', 'X-12', '12a', '1234567890']) assert.equal(c.parseRoll(bad), null);
+});
+test('CSV by range, with seats, and one student per line', () => {
+  const [r] = c.planFromCsv('Room,Location,Category,From,To,Seats\r\n"S 401","4th, east",Primary,1,400,38\r\n');
+  assert.equal(r.where, '4th, east'); assert.equal(c.plannedSeats(r.cats.P), 38);
+  const [e] = c.planFromCsv('Room,Category,Roll\nS 1,P,500\nS 1,P,3\n');
+  assert.deepEqual(e.cats.P.rolls, [[3, 3], [500, 500]]); assert.equal(c.plannedSeats(e.cats.P), 2);
+  assert.throws(() => c.planFromCsv('Room,Category,Roll\nS 1,Q,5\n'), /Line 2/);
+});
+test('overlaps within a category are caught', () => {
+  const rooms = c.planFromCsv('Room,Category,From,To\nA,P,1,100\nB,P,5,6\nC,P,90,120\nD,J,1,100\n');
+  assert.equal(c.checkPlan(rooms).length, 2);
+});
+test('later edit wins, separate edits conflict, resolution sticks', () => {
+  const base = put(null, 'P.sent', 40);
+  const a = put(base, 'P.sent', 41, 'A', 2), b = put(base, 'P.sent', 38, 'B', 3);
+  assert.equal(c.regValue(c.mergeRoom(base, a).f['P.sent']), 41);
+  const m = c.mergeRoom(a, b);
+  assert.equal(c.conflictsIn(m).length, 1);
+  const solved = put(m, 'P.sent', 38, 'Control', 4);
+  for (const stale of [a, b, m, base]) {
+    const again = c.mergeRoom(solved, stale);
+    assert.equal(c.conflictsIn(again).length, 0, 'an old file must not reopen a settled conflict');
+    assert.equal(c.regValue(again.f['P.sent']), 38);
+  }
+  assert.equal(c.conflictsIn(c.mergeRoom(put(base, 'P.sent', 9, 'A'), put(base, 'P.sent', 9, 'B'))).length, 0, 'same number is not a conflict');
+});
+test('merge gives one answer in any order, including repeats', () => {
+  let seed = 7; const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let i = 0; i < 300; i++) {
+    const copies = [c.emptyRoom(), c.emptyRoom(), c.emptyRoom()];
+    for (let k = 0; k < 12; k++) {
+      const x = rnd(3);
+      copies[x] = rnd(3) ? put(copies[x], `P.${c.FIELDS[rnd(2)]}`, rnd(5), 'x', rnd(9)) : c.mergeRoom(copies[x], copies[rnd(3)]);
+    }
+    const [x, y, z] = copies, p = c.packRoom, m = c.mergeRoom;
+    assert.equal(p(m(m(x, y), z)), p(m(x, m(y, z))));
+    assert.equal(p(m(x, y)), p(m(y, x)));
+    assert.equal(p(m(m(x, y), y)), p(m(x, y)));
+  }
+});
+test('an unseen value that arrives while typing is kept', () => {
+  const mine = put(null, 'P.sent', 5), arrived = put(mine, 'P.sent', 6, 'B', 2);
+  const r = c.setReg(arrived.f['P.sent'], 7, 'A', 3, mine.f['P.sent'].h.map((h) => h.id));
+  assert.equal(c.isConflict(r), true);
+});
+test('totals do not cancel, blanks stay incomplete', () => {
+  const setup = { event: { name: 'E' }, rooms: c.planFromCsv('Room,Category,From,To,Seats\nA,P,1,9,40\nB,P,10,19,40\nC,P,20,29,40\n') };
+  const fill = (s, r, p) => put(put(put(null, 'P.sent', s), 'P.returned', r), 'P.present', p);
+  const counts = { a: fill(40, 2, 36), b: fill(40, 0, 42), c: put(null, 'P.sent', 40) };
+  const s = c.summarize(setup, counts);
+  assert.equal(s.total.unaccounted, 4); assert.equal(s.total.incomplete, 1); assert.equal(s.total.used, 78);
+  assert.equal(s.rooms[1].rows[0].unaccounted, -2); assert.equal(s.rooms[2].rows[0].unaccounted, null);
+});
+test('CSV export neutralises formulas and quotes', () => {
+  const setup = { event: { name: 'E' }, rooms: c.planFromCsv('Room,Category,From,To\n=1+1,P,1,9\n') };
+  assert.match(c.masterCsv(setup, {}), /,'=1\+1,/);
+});
+test('damaged files are refused and hostile content is cleaned', () => {
+  assert.throws(() => c.readBundle('nope')); assert.throws(() => c.readBundle('{"kind":"x"}'));
+  const r = c.cleanRoom({ f: { 'P.sent': { h: [{ id: 'a1', v: '<b>', by: 5, at: 'x' }], s: null }, evil: {} }, n: { '<x>': { t: 'a' } } });
+  assert.deepEqual(r, { f: { 'P.sent': { h: [{ id: 'a1', v: null, by: '', at: 0 }], s: [] } }, n: {} });
+});
+test('files survive a round trip', () => {
+  const setup = c.cleanSetup({ event: { id: 'e' }, ...plan }), counts = { 's-401': put(null, 'P.sent', 3) };
+  assert.deepEqual(c.readBundle(c.makeBundle(setup, counts, 'A')).counts, counts);
+});
+test('published seat file is valid and sw.js is stamped', () => {
+  const d = JSON.parse(readFileSync(new URL('../data.json', import.meta.url)));
+  assert.deepEqual(c.checkPlan(c.cleanSetup(d).rooms), []);
+  assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), new RegExp(`VERSION = '${version()}'`), 'run: npm run stamp');
+});

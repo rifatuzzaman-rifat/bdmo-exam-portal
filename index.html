@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<title>BdMO seat finder</title>
+<meta name="theme-color" content="#0b5d46">
+<meta name="description" content="Find your BdMO exam room by category and roll number.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="student">
+<header class="bar">
+  <div class="brand"><b>BdMO</b> <span data-t="title">আসন খুঁজুন</span></div>
+  <button id="lang" class="ghost" type="button" lang="en">English</button>
+</header>
+<div id="sample" class="banner warn" hidden></div>
+<main>
+  <section id="event" class="event"></section>
+  <form id="find" class="card" autocomplete="off">
+    <fieldset>
+      <legend data-t="category">তোমার ক্যাটাগরি</legend>
+      <div id="cats" class="cats"></div>
+    </fieldset>
+    <label for="roll" data-t="roll">রোল নম্বর</label>
+    <input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search">
+    <button class="primary big" data-t="go">রুম দেখাও</button>
+  </form>
+  <section id="result" aria-live="polite"></section>
+  <p id="offline" class="quiet"></p>
+</main>
+<footer><span data-t="help">সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।</span> <a href="report.html" data-t="staff">স্বেচ্ছাসেবক</a></footer>
+<script type="module" src="student.js"></script>
+</body>
+</html>
