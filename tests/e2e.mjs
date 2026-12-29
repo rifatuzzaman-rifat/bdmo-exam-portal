@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, extname, normalize } from 'node:path';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -54,7 +54,6 @@ try {
     if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
   }
   await s.page.locator('#event b').waitFor();
-  assert.equal(await s.page.locator('#sample').isVisible(), JSON.parse(readFileSync('data.json')).sample);
   await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'ক্যাটাগরি বেছে');
   await s.page.click('.cat:has-text("প্রাইমারি")'); await has(s.page, '.roomno', 'S 401');
   await s.shot('student-bn', { fullPage: true });
@@ -212,6 +211,17 @@ try {
   await has(o.page, '.desk .open', 'Need a teacher'); await o.page.click('[data-set=coming]'); await has(v, '#help .state', 'on the way');
   await has(o.page, '.team', 'Solo'); await o.ctx.close();
   step('control room and room report work side by side in one browser');
+
+  // A plan saved online earlier can still be marked as sample data. Nothing may show that any more.
+  await env.withSecurityRulesDisabled(async (x) => {
+    const ref = doc(x.firestore(), 'portal/current'), d = (await getDoc(ref)).data(), plan = JSON.parse(d.json);
+    await setDoc(ref, { ...d, rev: d.rev + 1, json: JSON.stringify({ sample: true, ...plan, rev: d.rev + 1, event: { ...plan.event, venue: 'Marked plan' } }) });
+  });
+  await c.page.click('[data-tab=plan]'); await c.page.waitForFunction(() => document.querySelector('[data-path="event.venue"]')?.value === 'Marked plan');
+  for (const p of [c.page, b.page]) assert.doesNotMatch(await p.locator('body').innerText(), /sample/i);
+  await c.page.click('[data-tab=files]'); await c.page.click('[data-do=p-sum]'); await c.page.waitForFunction(() => window.printed); assert.doesNotMatch(await c.page.evaluate(() => window.printed), /sample/i);
+  await c.page.click('[data-tab=live]');
+  step('no sample notice, even for a plan saved with the old mark');
 
   // One person, one page, both jobs, on a phone
   const m = await device('both-jobs');

@@ -55,7 +55,7 @@ The address is `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`.
    - CSV with `Room, Location, Category, From, To, Seats`, or
    - CSV with `Room, Category, Roll` and one student on each line, or
    - the JSON format used in March 2026 (see `tests/plan-2026.json`).
-3. Untick **This is sample data** and press **Save plan**.
+3. Press **Save plan**.
 4. Press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
 6. Ask everyone to open their page once on good internet, until it says it is ready to work offline.

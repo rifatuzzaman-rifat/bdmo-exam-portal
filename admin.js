@@ -103,7 +103,6 @@ function drawPlan() {
     ${outdated ? '<div class="banner warn"><p><b>Students still see an older plan.</b> Save the student file, then replace data.json with it on GitHub.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>' : ''}
     <div class="card"><h2>Event</h2><div class="grid">
       ${input('Name', 'event.name', e.name)}${input('Name in Bangla', 'event.nameBn', e.nameBn)}${input('Venue', 'event.venue', e.venue)}${input('Venue in Bangla', 'event.venueBn', e.venueBn)}${input('Date', 'event.date', e.date, 'date')}</div>
-      <label class="check"><input type="checkbox" data-sample ${draft.sample ? 'checked' : ''}> This is sample data. Untick when the real plan is in.</label></div>
     <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
       <input type="time" aria-label="${CAT_NAME[c]} start" data-path="times.${c}.start" data-keep="times.${c}.start" value="${draft.times[c]?.start || ''}">
       <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div>
@@ -156,7 +155,7 @@ function planFromDraft() {
   }
   if (!rooms.length) lines.push('Add at least one room.');
   lines.push(...checkPlan(rooms));
-  return { lines: [...new Set(lines)], setup: { sample: draft.sample, event: { ...draft.event }, times, rooms } };
+  return { lines: [...new Set(lines)], setup: { event: { ...draft.event }, times, rooms } };
 }
 async function savePlan(change = (s) => s) {
   const { lines, setup } = planFromDraft();
@@ -251,7 +250,6 @@ document.querySelector('main').addEventListener('input', (e) => {
   if (d.path) { setPath(draft, d.path, e.target.value); dirty = true; }
   if (d.seats) { draft.rooms[+d.row].seats[d.seats] = e.target.value; dirty = true; }
   if (d.col) { const r = draft.rooms[+d.row]; if (CATS.includes(d.col)) r.text[d.col] = e.target.value; else r[d.col] = e.target.value; dirty = true; }
-  if ('sample' in d) { draft.sample = e.target.checked; dirty = true; }
 });
 document.querySelector('main').addEventListener('change', async (e) => {
   const d = e.target.dataset;
