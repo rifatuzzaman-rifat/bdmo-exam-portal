@@ -3,6 +3,12 @@
 export const CATS = ['P', 'J', 'S', 'HS'];
 export const CAT_NAME = { P: 'Primary', J: 'Junior', S: 'Secondary', HS: 'Higher Secondary' };
 export const CAT_NAME_BN = { P: 'প্রাইমারি', J: 'জুনিয়র', S: 'সেকেন্ডারি', HS: 'হায়ার সেকেন্ডারি' };
+// Each category has one shape and colour on every page.
+export const catMark = (c) => `<i class="mark m-${c}" aria-hidden="true"></i>`;
+export const floorOf = (room) => {
+  const m = String(room?.where || '').match(/(\d{1,2})(?:st|nd|rd|th)\s+floor/i);
+  return m && +m[1] > 0 ? +m[1] : null;
+};
 export const FIELDS = ['seats', 'sent', 'returned', 'present'];
 export const FIELD_NAME = { seats: 'Seats', sent: 'Sent', returned: 'Returned', present: 'Present' };
 export const MAX_COUNT = 9999;

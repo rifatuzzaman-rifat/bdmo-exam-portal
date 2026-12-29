@@ -1,8 +1,8 @@
-import { CATS, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
+import { CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
 
 const T = {
   bn: {
-    title: 'আসন খুঁজুন', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', staff: 'স্বেচ্ছাসেবক', other: 'English',
+    title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', staff: 'স্বেচ্ছাসেবক', other: 'English',
     sample: 'এটি নমুনা তথ্য। আসল আসন বিন্যাস এখনো দেওয়া হয়নি, তাই এই রুম ও সময় ব্যবহার করবে না।',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
     pick: 'আগে তোমার ক্যাটাগরি বেছে নাও।', bad: 'রোল নম্বরটি ঠিক নয়। প্রবেশপত্র দেখে আবার লেখো।',
@@ -14,7 +14,7 @@ const T = {
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
   en: {
-    title: 'Find your seat', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', staff: 'Volunteers', other: 'বাংলা',
+    title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', staff: 'Volunteers', other: 'বাংলা',
     sample: 'This is sample data. The real seat plan is not here yet, so do not use these rooms or times.',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',
     pick: 'Choose your category first.', bad: 'That is not a roll number. Check your admit card and type it again.',
@@ -58,12 +58,12 @@ function render() {
   $('#lang').textContent = t().other;
   $('#lang').lang = lang === 'bn' ? 'en' : 'bn';
   $('#cats').innerHTML = CATS.map((c) =>
-    `<label class="cat"><input type="radio" name="cat" value="${c}" ${c === cat ? 'checked' : ''}><span><b>${c}</b>${catName(c)}</span></label>`).join('');
+    `<label class="cat"><input type="radio" name="cat" value="${c}" ${c === cat ? 'checked' : ''}><span class="c-${c}">${catMark(c)}${catName(c)}</span></label>`).join('');
   $('#sample').hidden = !plan?.sample;
   $('#sample').textContent = t().sample;
   if (plan) {
     const e = plan.event;
-    $('#event').innerHTML = `<h1>${esc(pickText(e.name, e.nameBn))}</h1><p>${esc(day(e.date))}</p><p>${esc(pickText(e.venue, e.venueBn))}</p>`;
+    $('#event').innerHTML = `<p><b>${esc(pickText(e.name, e.nameBn))}</b></p><p>${esc(day(e.date))}</p>`;
   }
   $('#offline').textContent = failed && !plan ? '' : stale ? t().old : ready ? t().ready : '';
   show();
@@ -83,11 +83,14 @@ function show() {
       : `<p class="banner bad">${t().none(catName(cat), num(roll))}</p>`;
     return;
   }
-  const time = plan.times[cat], e = plan.event;
-  box.innerHTML = `<div class="ticket">
-    ${plan.sample ? `<p class="flag">${t().sampleTag}</p>` : ''}<p class="who">${catName(cat)} · ${t().rollShort} ${num(roll)}</p>
-    <p class="roomno"><small>${t().room}</small>${esc(r.room.name)}</p>
-    <p class="where">${esc(pickText(r.room.where, r.room.whereBn))}</p>
+  const time = plan.times[cat], e = plan.event, floor = floorOf(r.room);
+  const top = Math.max(0, ...plan.rooms.map((x) => floorOf(x) || 0));
+  // A small picture of the building with the right floor lit, when the plan names floors by number.
+  const stairs = floor && top <= 12 ? `<ol class="floors" aria-hidden="true">${Array.from({ length: top }, (_, i) => top - i).map((n) => `<li${n === floor ? ' class="here"' : ''}>${num(n)}</li>`).join('')}</ol>` : '';
+  box.innerHTML = `<div class="ticket c-${cat}">
+    ${plan.sample ? `<p class="flag">${t().sampleTag}</p>` : ''}<p class="who">${catMark(cat)}<b>${catName(cat)}</b><span>${t().rollShort} ${num(roll)}</span></p>
+    <div class="place"><div><p class="roomno"><small>${t().room}</small>${esc(r.room.name)}</p>
+    <p class="where">${esc(pickText(r.room.where, r.room.whereBn))}</p></div>${stairs}</div>
     <dl><div><dt>${t().time}</dt><dd>${time ? clock(time.start) + (time.end ? ` – ${clock(time.end)}` : '') : t().noTime}</dd></div>
     <div><dt>${t().venue}</dt><dd>${esc(pickText(e.venue, e.venueBn))}</dd></div></dl>${r.others.length ? `<p class="check">${t().check(catName(cat))}</p>` : ''}</div>`;
 }

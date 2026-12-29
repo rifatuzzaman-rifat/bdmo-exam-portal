@@ -1,5 +1,5 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
-import { CAT_NAME, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -79,7 +79,7 @@ export function roomEditor(el, store, { control = false } = {}) {
       ${cats.length ? '' : '<p class="banner warn">The seat plan has no category in this room.</p>'}
       ${cats.map((c) => {
         const row = calcRow(plan.cats[c], room, c), u = row.unaccounted;
-        return `<div class="card catcard"><h3><b class="tag">${c}</b>${CAT_NAME[c]} <small>Rolls ${esc(rollsLabel(plan.cats[c]?.rolls)) || 'not set'}</small></h3>
+        return `<div class="card catcard c-${c}"><h3>${catMark(c)}${CAT_NAME[c]} <small>Rolls ${esc(rollsLabel(plan.cats[c]?.rolls)) || 'not set'}</small></h3>
           ${FIELDS.map((f) => fieldHtml(room, row, f)).join('')}
           <div class="calc"><div><span>Used</span><b>${shown(row.used)}</b></div>
           <div class="${u === null ? '' : u ? 'bad' : 'ok'}"><span>Unaccounted</span><b>${signed(u)}</b></div></div>

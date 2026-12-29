@@ -1,5 +1,5 @@
 import { createStore } from './sync.js';
-import { CATS, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { roomSheets, summaryPages, printPages } from './print.js';
 
@@ -27,7 +27,7 @@ function drawLive() {
   const line = (name, x) => `<tr><th scope="row">${name}</th><td>${x.seats}</td><td>${x.sent}</td><td>${x.returned}</td><td>${x.present}</td><td>${x.used}</td><td class="${x.unaccounted ? 'bad' : ''}">${x.unaccounted}</td></tr>`;
   const rooms = sum.rooms.filter(FILTERS[filter][1]);
   paint($('#live'), `<div class="tiles">
-      <div class="tile"><span>Rooms complete</span><b>${done} of ${sum.rooms.length}</b></div>
+      <div class="tile main"><span>Rooms complete</span><b>${done} of ${sum.rooms.length}</b><progress max="${sum.rooms.length || 1}" value="${done}"></progress></div>
       <div class="tile ${t.unaccounted ? 'bad' : ''}"><span>Unaccounted papers</span><b>${t.unaccounted}</b></div>
       <div class="tile ${sum.conflicts ? 'bad' : ''}"><span>Conflicts to settle</span><b>${sum.conflicts}</b></div></div>
     ${sum.conflicts ? `<div class="card"><h2>Settle conflicts</h2>${sum.rooms.filter((r) => r.conflicts.length).map((r) => r.conflicts.map((c) =>
@@ -35,13 +35,13 @@ function drawLive() {
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
     <div class="scroll"><table class="data"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
-      <tbody>${CATS.map((c) => line(CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line('All', t)}</tfoot></table></div>
+      <tbody>${CATS.map((c) => line(catMark(c) + CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line('All', t)}</tfoot></table></div>
     <p class="quiet">Unaccounted adds the size of every room's difference, so +2 in one room does not hide −2 in another.</p>
     <div class="chips">${Object.entries(FILTERS).map(([k, [name, f]]) => `<button data-filter="${k}" aria-pressed="${k === filter}">${name} ${sum.rooms.filter(f).length}</button>`).join('')}</div>
     <div class="scroll"><table class="data rooms"><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Last change</th></tr></thead><tbody>
       ${rooms.map((r) => (r.rows.length ? r.rows : [null]).map((x, i, all) => `<tr class="${i ? '' : 'first'}">
         ${i ? '' : `<th scope="rowgroup" rowspan="${all.length}"><button class="link" data-open="${esc(r.id)}">${esc(r.name)}</button>${r.notes.length ? `<small>${r.notes.length} ${r.notes.length === 1 ? 'note' : 'notes'}</small>` : ''}</th>`}
-        ${x ? `<td>${CAT_NAME[x.cat]}</td><td>${shown(x.seats)}</td><td>${shown(x.sent)}</td><td>${shown(x.returned)}</td><td>${shown(x.present)}</td><td>${shown(x.used)}</td>
+        ${x ? `<td>${catMark(x.cat)}${CAT_NAME[x.cat]}</td><td>${shown(x.seats)}</td><td>${shown(x.sent)}</td><td>${shown(x.returned)}</td><td>${shown(x.present)}</td><td>${shown(x.used)}</td>
         <td class="${x.conflict || x.unaccounted ? 'bad' : x.unaccounted === 0 ? 'ok' : ''}">${x.conflict ? 'Conflict' : signed(x.unaccounted)}</td>` : '<td colspan="7">No category</td>'}
         ${i ? '' : `<td rowspan="${all.length}">${r.last ? `${esc(r.last.by)}<small>${timeOf(r.last.at)}</small>` : '—'}</td>`}</tr>`).join('')).join('') || '<tr><td colspan="9">No rooms here.</td></tr>'}
     </tbody></table></div>
@@ -67,13 +67,13 @@ function drawPlan() {
     <div class="card"><h2>Event</h2><div class="grid">
       ${input('Name', 'event.name', e.name)}${input('Name in Bangla', 'event.nameBn', e.nameBn)}${input('Venue', 'event.venue', e.venue)}${input('Venue in Bangla', 'event.venueBn', e.venueBn)}${input('Date', 'event.date', e.date, 'date')}</div>
       <label class="check"><input type="checkbox" data-sample ${draft.sample ? 'checked' : ''}> This is sample data. Untick when the real plan is in.</label></div>
-    <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${CAT_NAME[c]}</span>
+    <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
       <input type="time" aria-label="${CAT_NAME[c]} start" data-path="times.${c}.start" data-keep="times.${c}.start" value="${draft.times[c]?.start || ''}">
       <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div></div>
     <div class="card"><h2>Rooms and rolls</h2>
       <p class="quiet">Write rolls like 114462-539856, or list them one by one with commas. Seats is the number of students, because a range does not tell us that. Leave both empty if the category is not in that room. A locked box already has counts.</p>
       <div class="row"><label class="button">Open a seat plan (CSV or JSON)<input type="file" accept=".csv,.txt,.json,text/csv,application/json" data-csv hidden></label><button data-do="csvsample">Save an example CSV</button></div>
-      <div class="scroll"><table class="data edit"><thead><tr><th>Room</th><th>Location</th><th>Location in Bangla</th>${CATS.map((c) => `<th>${CAT_NAME[c]}</th>`).join('')}<th></th></tr></thead><tbody>
+      <div class="scroll"><table class="data edit"><thead><tr><th>Room</th><th>Location</th><th>Location in Bangla</th>${CATS.map((c) => `<th>${catMark(c)}${CAT_NAME[c]}</th>`).join('')}<th></th></tr></thead><tbody>
       ${draft.rooms.map((r, i) => {
         const room = store.room(r.id), used = roomHasData(room), cell = (k, v, label) => `<td><input aria-label="${label}, room ${esc(r.name)}" data-row="${i}" data-col="${k}" data-keep="r${i}.${k}" value="${esc(v)}"></td>`;
         return `<tr>${cell('name', r.name, 'Room')}${cell('where', r.where, 'Location')}${cell('whereBn', r.whereBn, 'Location in Bangla')}${CATS.map((c) => { const lock = catHasNumbers(room, c); return `<td class="${lock ? 'lock' : ''}"><input aria-label="${CAT_NAME[c]} rolls, room ${esc(r.name)}" placeholder="Rolls" data-row="${i}" data-col="${c}" data-keep="r${i}.${c}" value="${esc(r.text[c])}"><input aria-label="${CAT_NAME[c]} seats, room ${esc(r.name)}" placeholder="Seats" inputmode="numeric" maxlength="4" data-row="${i}" data-seats="${c}" data-keep="r${i}.${c}.n" value="${esc(r.seats[c])}">${lock ? '<small>Locked</small>' : ''}</td>`; }).join('')}

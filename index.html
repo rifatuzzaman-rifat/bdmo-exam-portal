@@ -5,28 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
 <title>BdMO seat finder</title>
-<meta name="theme-color" content="#0b5d46">
+<meta name="theme-color" content="#006cce">
 <meta name="description" content="Find your BdMO exam room by category and roll number.">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/anek-bengali.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="student">
-<header class="bar">
-  <div class="brand"><b>BdMO</b> <span data-t="title">আসন খুঁজুন</span></div>
-  <button id="lang" class="ghost" type="button" lang="en">English</button>
+<header>
+  <div class="bar top">
+    <div class="brand"><img src="logo.png" alt="Bangladesh Mathematical Olympiad" width="520" height="215"></div>
+    <button id="lang" class="ghost" type="button" lang="en">English</button>
+  </div>
+  <div class="hero">
+  <div id="sample" class="banner warn" hidden></div>
+  <div class="intro">
+    <h1 data-t="title">তোমার রুম কোথায়?</h1>
+    <div id="event" class="event"></div>
+  </div>
+  <img class="school" src="school.svg" alt="" width="640" height="380">
+  </div>
 </header>
-<div id="sample" class="banner warn" hidden></div>
 <main>
-  <section id="event" class="event"></section>
   <form id="find" class="card" autocomplete="off">
     <fieldset>
       <legend data-t="category">তোমার ক্যাটাগরি</legend>
       <div id="cats" class="cats"></div>
     </fieldset>
-    <label for="roll" data-t="roll">রোল নম্বর</label>
-    <input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search">
+    <div>
+      <label for="roll" data-t="roll">রোল নম্বর</label>
+      <input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search">
+    </div>
     <button class="primary big" data-t="go">রুম দেখাও</button>
   </form>
   <section id="result" aria-live="polite"></section>
