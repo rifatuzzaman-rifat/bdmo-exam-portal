@@ -124,7 +124,7 @@ dt { color: var(--soft); font-size: .95rem; } dd { font-weight: 650; font-size: 
 .seat { background: var(--paper); border-radius: 16px; overflow: hidden; } .seat > * { padding: 0 18px; }
 .seat .who { background: var(--cat); color: var(--on); padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 2px 18px; align-items: center; font-size: 1.2rem; font-weight: 700; } .seat .who .mark { background: var(--on); } .seat .who small { color: inherit; margin-left: auto; font-size: 1rem; }
 .seat .roomno { padding-top: 14px; font-size: 4rem; } .seat .where { padding-bottom: 16px; }
-.seat.small .roomno { font-size: 2.2rem; } details { display: grid; } summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--blue); }
+.seat.small .roomno { font-size: 2.2rem; } details { display: grid; grid-template-columns: minmax(0, 1fr); } summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--blue); }
 
 /* staff pages */
 .join { max-width: 460px; } .signed { color: var(--soft); } .signed b { color: var(--ink); }

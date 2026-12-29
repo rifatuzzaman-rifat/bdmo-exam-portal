@@ -348,7 +348,9 @@ try {
   await su('publish'); await note('Published.'); await note('Students see the current seat plan');
   const seen = await (await fetch('http://127.0.0.1:9000/plan.json?ns=demo-bdmo')).json(); assert.deepEqual(Object.keys(JSON.parse(seen.json)).sort(), ['event', 'rooms', 'times'], 'only the plan is public');
   await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
-  await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
+  await w.page.setViewportSize({ width: 900, height: 900 }); await w.page.evaluate(() => { document.querySelector('[data-rules]').open = true; });
+  assert.ok(await w.page.evaluate(() => { const r = document.querySelector('#super pre'), c = r.closest('.card'); return r.getBoundingClientRect().right <= c.getBoundingClientRect().right; }), 'the rules text stays inside its card'); await w.shot('super-900');
+  await w.page.evaluate(() => { document.querySelector('[data-rules]').open = false; }); await w.page.setViewportSize({ width: 1280, height: 900 }); await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
   step('one button publishes to students, only for the superadmin, and works offline after');
 
   // A second superadmin
@@ -370,6 +372,7 @@ try {
   await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#join .bad', 'removed this device');
   await w.page.click('summary:has-text("1 removed")'); await su('allow'); await note('can enter the code again'); await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live');
   await w.page.fill('[data-f=volunteer]', 'short'); await su('codes'); await note('at least 8'); await su('make'); const fresh = await field(w.page, 'Volunteer code').inputValue(), ctl = await field(w.page, 'Control room code').inputValue(); await su('codes'); await note('Codes changed');
+  await has(a.page, '#status', 'Not connected'); await has(c.page, '#status', 'Not connected'); // open pages find out by themselves
   await a.page.getByLabel('Primary Returned plus one').click(); await has(a.page, '#status', 'Not connected, 1 room not sent'); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');
   await c.page.reload(); await joinAs(c.page, 'Control', ctl); await has(c.page, '#status', 'Live'); await has(w.page, '.log', 'Volunteer and Control room code changed'); assert.ok(!(await w.page.locator('.log').innerText()).includes(fresh), 'codes never enter the log');
   // Hand the plan back, and sign out

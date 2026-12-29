@@ -180,15 +180,25 @@ export function createStore({ page }) {
   function listenLocks() {
     stopLocks?.();
     stopLocks = fb.onSnapshot(refLocks(), { includeMetadataChanges: true }, (snap) => {
-      if (!snap.metadata.fromCache) takeLocks(snap.data());
+      if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+      takeLocks(snap.data());
+      // This document is also touched when a code changes, so a page that is only open finds out too.
+      const at = snap.data()?.at?.toMillis?.() || 0;
+      if (touched !== null && at !== touched) checkCode();
+      touched = at;
     }, (e) => {
       stopLocks = null; locksRetry = Date.now() + 60000;
       if (!denied(e)) return;
       const first = locksOn === 'unknown';
+      if (locksOn === 'on') checkCode();
       locksOn = 'rules'; locks = cleanState(NO_STATE); save(K.state, locks);
       notify();
       if (first) { pushSetup(); pushSoon(0); }
     });
+  }
+  let touched = null; // when the superadmin last changed something
+  async function checkCode() {
+    try { await fb.runTransaction(db, (t) => t.get(fb.doc(db, 'portal', 'current'))); } catch (e) { if (denied(e)) onError(e); }
   }
   // After a refusal: a server read that works means the code is right and something is locked.
   async function readLocks() {
@@ -213,7 +223,7 @@ export function createStore({ page }) {
     uidNow = null; helpDocs = []; people = []; locksOn = 'unknown';
   }
   function listen() {
-    locksOn = 'unknown';
+    locksOn = 'unknown'; touched = null;
     listenLocks();
     listenMe();
     stopSetup?.();
@@ -501,7 +511,9 @@ export function createStore({ page }) {
     setCodes: (codes) => act('codes', '', async (t) => {
       const ref = fb.doc(db, 'private', 'codes'), old = (await t.get(ref)).data() || {};
       const changed = [['volunteer', 'Volunteer'], ['control', 'Control room']].filter(([k]) => old[k] !== codes[k]).map(([, n]) => n);
+      const now = cleanState((await t.get(refLocks())).data());
       t.set(ref, codes);
+      t.set(refLocks(), { ...now, by: who().name || '', at: fb.serverTimestamp() });
       return `${changed.join(' and ') || 'No'} code changed`; // never the codes themselves
     }),
     remove: (m) => act('people', `${m.name} removed (${m.role === 'control' ? 'control room' : 'volunteer'})`, (t) => { t.update(fb.doc(db, 'members', m.id), { role: 'removed', at: fb.serverTimestamp() }); }),
