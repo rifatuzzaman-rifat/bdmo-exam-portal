@@ -1,5 +1,5 @@
 import { createStore } from './sync.js';
-import { checkIns, ROUND_NAME, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { checkIn } from './check-in.js';
@@ -72,7 +72,7 @@ function drawLive() {
       `<div class="settle"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
-    ${late.length ? `<div class="banner bad"><p><b>Papers handed over do not match the volunteer's count:</b> ${late.map((u) => `${esc(u.room.name)} (${ROUND_NAME[u.round].toLowerCase()})`).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
+    ${late.length ? `<div class="banner bad"><p><b>Answer scripts do not match the students present:</b> ${late.map((u) => esc(u.room.name)).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
     ${teamCard(sum.rooms)}
     <div class="scroll"><table class="data totals"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
       <tbody>${CATS.map((c) => line(catMark(c) + CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line('All', t)}</tfoot></table></div>
@@ -179,7 +179,7 @@ function drawFiles() {
   const c = summarize(store.setup, store.counts).conflicts;
   paint($('#files'), `${c ? `<p class="banner bad">${c} ${c === 1 ? 'conflict is' : 'conflicts are'} not settled. Printed pages will carry a warning.</p>` : ''}
     <div class="card"><h2>Print or save as PDF</h2><p class="quiet">Choose "Save as PDF" in the print screen to keep a file.</p>
-      <div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover lists</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
+      <div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover list</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
     <div class="card"><h2>Spreadsheet</h2><div class="row"><button data-do="csv">Save master CSV</button></div></div>
     <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled.</p>
       <div class="row"><button data-do="share">Send file</button><button data-do="save">Save file</button><label class="button">Open files<input type="file" multiple data-import hidden></label></div>
