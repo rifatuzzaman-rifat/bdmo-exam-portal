@@ -202,6 +202,17 @@ try {
   await setRules(rules); await c.page.reload(); await has(c.page, '.team', 'Who is working');
   step('site works the same until the new rules are published');
 
+  // Both staff pages in one browser, as when someone tries the site alone
+  const o = await device('one-browser', { width: 1280, height: 900 }), v = await o.ctx.newPage();
+  v.setDefaultTimeout(15000);
+  await v.goto(`${base}/report.html`); await joinAs(v, 'Solo', 'vol-code-2027'); await has(v, '#status', 'Live');
+  await o.page.goto(`${base}/admin.html`); await joinAs(o.page, 'Solo', 'ctl-code-2027'); await has(o.page, '#status', 'Live');
+  await o.page.reload(); await has(o.page, '#status', 'Live'); await has(o.page, '#help h2', 'Help requests');
+  await v.reload(); await v.click('[data-ask]'); await v.click('.kind:has-text("teacher")'); await v.click('.ask-form .big');
+  await has(o.page, '.desk .open', 'Need a teacher'); await o.page.click('[data-set=coming]'); await has(v, '#help .state', 'on the way');
+  await has(o.page, '.team', 'Solo'); await o.ctx.close();
+  step('control room and room report work side by side in one browser');
+
   // Changing the code locks volunteers out
   await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));
   await a.page.getByLabel('Primary Returned plus one').click();

@@ -29,7 +29,12 @@ export function createStore({ page }) {
   const save = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); storageFailed = false; } catch { storageFailed = true; }
   };
-  const who = () => load(K.who, {});
+  // The control room and the room report each keep their own sign-in, so both can be open in one browser.
+  const whoKey = page === 'control' ? 'bdmo.who.control' : K.who;
+  const who = () => {
+    const w = load(whoKey, {});
+    return w.role && w.role !== page ? { name: w.name } : w;
+  };
   const eventId = () => setup?.event.id;
   const counts = (e = eventId()) => (countsCache[e] ||= load(K.counts + e, {}));
   const remote = (e = eventId()) => (remoteCache[e] ||= load(K.remote + e, {}));
@@ -119,7 +124,7 @@ export function createStore({ page }) {
     try {
       if (!fb) {
         const mod = await import('./vendor/firebase.js');
-        const app = mod.initializeApp(config);
+        const app = page === 'control' ? mod.initializeApp(config, 'control') : mod.initializeApp(config);
         auth = mod.getAuth(app);
         db = mod.initializeFirestore(app, {});
         if (testing) {
@@ -159,7 +164,7 @@ export function createStore({ page }) {
   const saveOutbox = (list) => save(K.help + eventId(), list);
   function listenHelp() {
     stopHelp?.();
-    helpDocs = []; helpState = 'loading';
+    helpDocs = []; if (helpState !== 'rules') helpState = 'loading';
     const all = fb.collection(db, 'events', eventId(), 'help');
     stopHelp = fb.onSnapshot(page === 'control' ? all : fb.query(all, fb.where('uid', '==', uidNow)), (snap) => {
       helpDocs = snap.docs.map((d) => cleanHelp(d.id, d.data({ serverTimestamps: 'estimate' })));
@@ -170,7 +175,7 @@ export function createStore({ page }) {
     }, (e) => {
       stopHelp = null;
       helpState = String(e?.code).includes('permission-denied') ? 'rules' : 'off';
-      extrasRetry = Date.now() + 5 * 60000;
+      extrasRetry = Date.now() + 60000; // new rules can take some minutes to arrive
       notify();
     });
   }
@@ -226,7 +231,7 @@ export function createStore({ page }) {
   function listenPeople() {
     if (page !== 'control') return;
     stopPeople?.();
-    people = []; peopleState = 'loading';
+    people = []; if (peopleState !== 'rules') peopleState = 'loading';
     let first = true;
     stopPeople = fb.onSnapshot(fb.collection(db, 'events', eventId(), 'presence'), (snap) => {
       people = snap.docs.map((d) => {
@@ -364,9 +369,9 @@ export function createStore({ page }) {
       notify();
       connect();
     },
-    setName(name) { save(K.who, { ...who(), name: name.trim().slice(0, 60) }); notify(); },
+    setName(name) { save(whoKey, { ...who(), name: name.trim().slice(0, 60) }); notify(); },
     async join(name, role, code) {
-      save(K.who, { name: name.trim().slice(0, 60) });
+      save(whoKey, { name: name.trim().slice(0, 60) });
       if (!fb) await connect();
       if (!fb) throw new Error('No internet. You can work offline and enter the code later.');
       try {
@@ -378,7 +383,7 @@ export function createStore({ page }) {
         if (c.includes('operation-not-allowed') || c.includes('admin-restricted') || c.includes('configuration-not-found')) throw new Error('Anonymous sign-in is not turned on in Firebase yet.');
         throw new Error('Could not connect. Check the internet and try again.');
       }
-      save(K.who, { ...who(), role });
+      save(whoKey, { ...who(), role });
       uidNow = auth.currentUser.uid;
       setStatus('connecting');
       beatOffUntil = 0;
