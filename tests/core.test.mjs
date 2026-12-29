@@ -97,25 +97,24 @@ test('who is working', () => {
   assert.equal(w.active, 2); assert.deepEqual(w.crowded[0].names, ['x', 'y']);
   assert.deepEqual(w.empty.map((r) => r.id), ['b', 'd']); assert.deepEqual(w.list.map((x) => x.id), ['x', 'y', 'q', 'z']);
 });
-test('each handover is compared with the volunteer and never mixed with it', () => {
+test('scripts handed over are compared with Present and never mixed with it', () => {
   const setup = { ...plan, event: { name: 'E' } }, id = 's-401', k = c.checkId(id);
   let room = null, check = null;
   for (const [f, v] of [['sent', 42], ['returned', 5], ['present', 37]]) room = put(put(room, `P.${f}`, v), `S.${f}`, v);
-  const at = (round, counts = { [id]: room, [k]: check }) => c.checkIns(setup, counts).find((u) => u.room.id === id && u.round === round);
-  assert.equal(at('unused').state, 'waiting');
-  check = put(check, 'P.unused', 4, 'C'); assert.equal(at('unused').state, 'bad'); assert.equal(at('unused').rows[0].diff, -1);
-  assert.equal(at('scripts').state, 'waiting', 'scripts are a separate handover');
-  check = put(check, 'P.unused', 5, 'C', 2); assert.equal(at('unused').state, 'part');
-  check = put(put(check, 'S.unused', 5, 'C'), 'P.unusedBy', 'Rahim'); assert.equal(at('unused').state, 'ok');
-  for (const [key, v] of [['P.scripts', 37], ['S.scripts', 38], ['P.scriptsBy', 'Karim']]) check = put(check, key, v, 'D');
-  assert.equal(at('scripts').state, 'bad'); assert.equal(at('unused').state, 'ok');
-  assert.equal(at('unused').rows[0].broughtBy, 'Rahim'); assert.equal(at('scripts').rows[0].broughtBy, 'Karim'); assert.deepEqual(at('scripts').receivers, ['D']);
+  const at = (counts = { [id]: room, [k]: check }) => c.checkIns(setup, counts).find((u) => u.room.id === id);
+  assert.equal(at().state, 'waiting');
+  // Extra questions were counted here for a short time. Old numbers must be ignored.
+  const old = { f: { 'P.unused': { h: [{ id: 'a', v: 1, by: 'C', at: 1 }], s: [] }, 'P.unusedBy': { h: [{ id: 'b', v: 'X', by: 'C', at: 1 }], s: [] } }, n: {} };
+  assert.equal(at({ [id]: room, [k]: old }).state, 'waiting'); assert.equal(c.packRoom(old), c.packRoom(null)); assert.equal(c.allRooms({ rooms: [] }, { [k]: old }).length, 0);
+  check = put(check, 'P.scripts', 36, 'C'); assert.equal(at().state, 'bad'); assert.equal(at().rows[0].diff, -1);
+  check = put(check, 'P.scripts', 37, 'C', 2); assert.equal(at().state, 'part');
+  check = put(put(check, 'S.scripts', 37, 'C'), 'P.scriptsBy', 'Karim'); assert.equal(at().state, 'ok'); assert.equal(at().rows[0].broughtBy, 'Karim'); assert.deepEqual(at().receivers, ['C']);
   const both = c.summarize(setup, { [id]: room, [k]: check });
   assert.equal(both.rooms.length, 19, 'the check is not listed as a room'); assert.equal(both.total.present, 74, 'the check does not enter the totals');
-  assert.equal(at('unused', { [k]: check }).state, 'novol');
-  assert.match(c.masterCsv(setup, { [id]: room, [k]: check }), /S 401,.*Primary.*,5,0,Match,Rahim,C,37,0,DOES NOT MATCH,Karim,D\r\n/);
-  check = c.mergeRoom(put(check, 'P.unused', 6, 'C', 3), put(check, 'P.unused', 7, 'D', 3)); assert.equal(at('unused').state, 'bad'); assert.ok(at('unused').rows[0].clash);
-  assert.equal(c.regValue(c.cleanRoom({ f: { 'P.unusedBy': { h: [{ id: 'a', v: 7 }] } } }).f['P.unusedBy']), null);
+  assert.equal(at({ [k]: check }).state, 'novol');
+  assert.match(c.masterCsv(setup, { [id]: room, [k]: check }), /S 401,.*Primary.*,37,0,Match,Karim,C\r\n/);
+  check = c.mergeRoom(put(check, 'P.scripts', 36, 'C', 3), put(check, 'P.scripts', 35, 'D', 3)); assert.equal(at().state, 'bad'); assert.ok(at().rows[0].clash);
+  assert.equal(c.regValue(c.cleanRoom({ f: { 'P.scriptsBy': { h: [{ id: 'a', v: 7 }] } } }).f['P.scriptsBy']), null);
   assert.equal(c.allRooms({ rooms: [] }, { [k]: check })[0].id, id, 'a removed room with a check is still shown');
 });
 test('CSV export neutralises formulas and quotes', () => {

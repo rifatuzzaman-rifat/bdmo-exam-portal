@@ -170,7 +170,6 @@ progress { appearance: none; width: 100%; height: 10px; border: 0; border-radius
 .seatlink:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 
 /* handover */
-.rounds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .rounds button { flex-direction: column; gap: 0; border-width: 2px; border-color: var(--line); min-height: 64px; line-height: 1.25; color: var(--ink); } .rounds small { font-size: .88rem; } .rounds [aria-pressed=true] { background: var(--deep); border-color: var(--deep); color: #fff; } .rounds [aria-pressed=true] small { color: inherit; }
 button.roombtn { justify-items: start; text-align: left; font-weight: 400; min-height: 0; justify-content: stretch; }
 .checkin { scroll-margin-top: 10px; } .checkin .pill { margin-left: 6px; } .checkin .roomhead p { margin-top: 8px; } .pill.bad { background: var(--red-soft); color: var(--red); } .cicats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
 .cicat { border: 1.5px solid var(--line); border-radius: 14px; overflow: hidden; padding: 0 14px 14px; display: grid; gap: 10px; align-content: start; min-width: 0; } .cicat h3 { background: var(--cat); color: var(--on); margin: 0 -14px 2px; padding: 8px 14px; } .cicat h3 .mark { background: var(--on); }

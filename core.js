@@ -62,8 +62,8 @@ export const regValue = (reg) => latest(reg)?.v ?? null;
 export const isConflict = (reg) => new Set((reg?.h || []).map((x) => x.v)).size > 1;
 
 export const emptyRoom = () => ({ f: {}, n: {} });
-// unused, scripts and who brought them belong to the control room's own count, see checkId below.
-const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|unused|unusedBy|scripts|scriptsBy)$/;
+// scripts and who brought them belong to the control room's own count, see checkId below.
+const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|scripts|scriptsBy)$/;
 
 export function cleanRoom(r) {
   const out = emptyRoom();
@@ -142,14 +142,11 @@ const CHECK_END = '~in';
 export const checkId = (roomId) => `${roomId}${CHECK_END}`;
 const isCheckId = (id) => id.endsWith(CHECK_END);
 const baseId = (id) => (isCheckId(id) ? id.slice(0, -CHECK_END.length) : id);
-export const catChecked = (check, cat) => ['unused', 'unusedBy', 'scripts', 'scriptsBy'].some((f) => { const r = check?.f?.[`${cat}.${f}`]; return regValue(r) !== null || isConflict(r); });
+export const catChecked = (check, cat) => ['scripts', 'scriptsBy'].some((f) => { const r = check?.f?.[`${cat}.${f}`]; return regValue(r) !== null || isConflict(r); });
 
-// Papers come to the control room twice: extra questions soon after the exam starts, scripts after it ends.
-export const ROUNDS = { unused: 'returned', scripts: 'present' }; // each should equal this number from the volunteer
-export const ROUND_NAME = { unused: 'Extra questions', scripts: 'Answer scripts' };
 export const CHECK_STATE = { waiting: 'Not received', part: 'Not finished', bad: 'DOES NOT MATCH', novol: 'No volunteer count', ok: 'Match' };
 
-// One entry for each room, session and round.
+// One entry for each room and session. The scripts received should equal Present.
 export function checkIns(setup, counts) {
   const out = [];
   for (const r of allRooms(setup, counts)) {
@@ -158,15 +155,15 @@ export function checkIns(setup, counts) {
       const start = setup.times?.[cat]?.start || '';
       sessions.set(start, [...(sessions.get(start) || []), cat]);
     }
-    for (const [start, cats] of sessions) for (const [round, field] of Object.entries(ROUNDS)) {
+    for (const [start, cats] of sessions) {
       const reg = (cat, f) => check?.f?.[`${cat}.${f}`];
       const rows = cats.map((cat) => {
-        const got = regValue(reg(cat, round)), said = regValue(room?.f?.[`${cat}.${field}`]);
-        return { cat, got, said, diff: got === null || said === null ? null : got - said, broughtBy: regValue(reg(cat, `${round}By`)) || '', clash: isConflict(reg(cat, round)), unsettled: isConflict(room?.f?.[`${cat}.${field}`]) };
+        const got = regValue(reg(cat, 'scripts')), present = room?.f?.[`${cat}.present`], said = regValue(present);
+        return { cat, got, said, diff: got === null || said === null ? null : got - said, broughtBy: regValue(reg(cat, 'scriptsBy')) || '', clash: isConflict(reg(cat, 'scripts')), unsettled: isConflict(present) };
       });
-      const heads = cats.flatMap((cat) => reg(cat, round)?.h || []).filter((h) => h.v !== null), some = (f) => rows.some(f);
+      const heads = cats.flatMap((cat) => reg(cat, 'scripts')?.h || []).filter((h) => h.v !== null), some = (f) => rows.some(f);
       out.push({
-        key: `${r.id}|${start}|${round}`, room: r, start, round, rows,
+        room: r, start, rows,
         state: rows.every((x) => x.got === null && !x.broughtBy && !x.clash) ? 'waiting' : some((x) => x.clash || x.diff) ? 'bad'
           : some((x) => x.got === null) ? 'part' : some((x) => x.said === null || x.unsettled) ? 'novol' : 'ok',
         receivers: [...new Set(heads.map((h) => h.by))].filter(Boolean), at: Math.max(0, ...heads.map((h) => h.at)),
@@ -459,10 +456,11 @@ export const stamp = (ms) => {
 
 export function masterCsv(setup, counts) {
   const sum = summarize(setup, counts);
-  const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by', ...Object.keys(ROUNDS).flatMap((k) => ['received', 'difference', 'check', 'brought by', 'received by'].map((x) => `${ROUND_NAME[k]} ${x}`))]];
+  const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by', 'Scripts received', 'Scripts minus present', 'Scripts check', 'Scripts brought by', 'Scripts received by']];
   const checks = checkIns(setup, counts);
   for (const r of sum.rooms) {
     for (const row of r.rows) {
+      const u = checks.find((k) => k.room.id === r.id && k.rows.some((y) => y.cat === row.cat)), x = u?.rows.find((y) => y.cat === row.cat);
       const mine = r.conflicts.filter((c) => c.cat === row.cat);
       const status = mine.length ? 'CONFLICT' : row.unaccounted === null ? 'Incomplete' : row.unaccounted ? 'Mismatch' : 'OK';
       lines.push([
@@ -470,10 +468,7 @@ export function masterCsv(setup, counts) {
         row.used, row.unaccounted, row.extra, status,
         mine.map((c) => `${FIELD_NAME[c.field]}: ${c.heads.map((h) => `${h.v ?? 'blank'} (${h.by}, ${stamp(h.at)})`).join(' or ')}`).join('; '),
         r.notes.map((n) => `${n.by}: ${n.t}`).join(' | '), stamp(r.last?.at), r.last?.by || '',
-        ...Object.keys(ROUNDS).flatMap((round) => {
-          const u = checks.find((k) => k.round === round && k.room.id === r.id && k.rows.some((y) => y.cat === row.cat)), x = u?.rows.find((y) => y.cat === row.cat);
-          return [x?.got ?? null, x?.diff ?? null, u ? CHECK_STATE[u.state] : '', x?.broughtBy || '', u?.receivers.join(', ') || ''];
-        }),
+        x?.got ?? null, x?.diff ?? null, u ? CHECK_STATE[u.state] : '', x?.broughtBy || '', u?.receivers.join(', ') || '',
       ]);
     }
   }
