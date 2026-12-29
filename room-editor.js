@@ -34,7 +34,9 @@ export function paint(el, html, force = false) {
   try { sel = keep ? [a.selectionStart, a.selectionEnd] : null; } catch { /* not a text box */ }
   // A file box must survive a redraw, or a file picked while live counts arrive is lost.
   const files = [...el.querySelectorAll('input[type=file]')];
+  const open = [...el.querySelectorAll('details')].map((d) => d.open);
   el.innerHTML = html;
+  el.querySelectorAll('details').forEach((d, i) => { d.open = !!open[i]; });
   for (const n of el.querySelectorAll('input[type=file]')) {
     const old = files.find((f) => Object.keys(f.dataset).join() === Object.keys(n.dataset).join());
     if (old) n.replaceWith(old);
@@ -170,12 +172,12 @@ export function joinCard(el, store, role) {
       return;
     }
     const code = store.configured;
-    paint(el, `<form class="card join"><h2>${needName ? 'Start here' : 'Your details'}</h2>
+    paint(el, `<form class="card join"><div><h2>${role === 'control' ? 'Control room' : 'Volunteer'} sign-in</h2><p class="quiet">${code ? 'Use your own name, so everyone can see who counted.' : 'Your name is saved with every count.'}</p></div>
       <label>Your name<input name="who" maxlength="60" required value="${esc(w.name || '')}" data-keep="who" autocomplete="name"></label>
-      ${code ? `<label>${label}<input name="code" maxlength="60" data-keep="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
+      ${code ? `<label>${label}<input name="code" placeholder="From the academic team" maxlength="60" data-keep="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}
       <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : code ? 'Connect' : 'Start'}</button>
-      ${code ? '<button type="button" class="link" data-later>Work offline for now</button>' : ''}</form>`);
+      ${code ? '<button type="button" class="link" data-later>Work offline for now</button>' : ''}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
   }
   el.addEventListener('submit', async (e) => {
     e.preventDefault();

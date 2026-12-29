@@ -90,6 +90,7 @@ try {
   // Live sync
   const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');
   await c.page.goto(`${base}/admin.html`);
+  await c.shot('signin');
   await joinAs(c.page, 'Control', 'wrong-code-here'); await has(c.page, '#join', 'not right');
   await joinAs(c.page, 'Control', 'ctl-code-2027'); await has(c.page, '#status', 'Live');
   await c.page.click('[data-tab=plan]');
@@ -115,9 +116,13 @@ try {
   assert.ok(await wide(a.page) <= 0, 'report page scrolls sideways');
   step('wrong code refused, plan and Sent reach volunteers, counts reach the control room live');
 
+  await has(c.page, '.people .on', 'Rahim'); await has(c.page, '.people .on:has-text("Rahim")', 'Room S 401'); await has(c.page, '.team', '18 unfinished rooms');
+  step('control room sees who is active and in which room');
+
   // Offline edits on two phones, then a conflict
   await b.page.click('.roombtn:has-text("S 401")');
   await b.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '37');
+  await has(c.page, '.team .banner', 'S 401 is open on 2 phones'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-team', { fullPage: true });
   await a.ctx.setOffline(true);
   await field(a.page, 'Primary Present').fill('36'); await a.page.keyboard.press('Enter');
   await has(a.page, '#status', '1 room not sent');
@@ -161,6 +166,16 @@ try {
   await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '');
   await c.page.click('[data-tab=live]'); await has(c.page, '.tile', '0 of 19');
   step('fresh start clears every phone and saves a backup');
+
+  // Rules published before this feature: counts must work as before
+  const setRules = (t) => fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-bdmo:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: t }] } }) });
+  const rules = readFileSync('firestore.rules', 'utf8');
+  assert.ok((await setRules(rules.replace(/match \/events\/\{eventId\}\/presence[\s\S]*?;\n    \}\n/, ''))).ok);
+  await c.page.reload(); await has(c.page, '.card', 'publish the new security rules'); await has(c.page, '#status', 'all sent');
+  await b.page.reload(); await b.page.getByLabel('Secondary Present plus one').click(); await has(b.page, '#status', 'all sent'); await has(b.page, '.roomhead', 'Sent');
+  await has(c.page, '.rooms', 'Karim');
+  await setRules(rules); await c.page.reload(); await has(c.page, '.team', 'Who is working');
+  step('site works the same until the new rules are published');
 
   // Changing the code locks volunteers out
   await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));

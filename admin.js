@@ -1,5 +1,5 @@
 import { createStore } from './sync.js';
-import { CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { roomSheets, summaryPages, printPages } from './print.js';
 
@@ -21,6 +21,19 @@ const FILTERS = {
   incomplete: ['Incomplete', (r) => !r.complete],
   idle: ['Not started', (r) => !r.started],
 };
+const ago = (n) => (n < 1 ? 'just now' : n < 60 ? `${n} min ago` : `${Math.floor(n / 60)} h ${n % 60} min ago`);
+function teamCard(rooms) {
+  if (!store.configured || store.peopleState === 'off') return '';
+  if (store.peopleState === 'rules') return '<div class="card"><h2>Who is working</h2><p class="banner warn">To turn this on, publish the new security rules in Firebase, then reload this page. Counts are not affected.</p></div>';
+  const w = whoIsWorking(store.people, rooms, Date.now() + store.clockGap), byId = new Map(rooms.map((r) => [r.id, r]));
+  const roomLink = (r) => `<button class="link" data-open="${esc(r.id)}">${esc(r.name)}</button>`;
+  return `<div class="card team"><div class="cardhead"><h2>Who is working</h2><span class="pill ${w.active ? 'ok' : ''}">${w.active} active now</span></div>
+    ${w.crowded.map((c) => `<p class="banner warn">Room ${esc(c.room.name)} is open on ${c.names.length} phones: ${c.names.map(esc).join(', ')}. Ask one of them to stop, so the counts do not clash.</p>`).join('')}
+    ${w.list.length ? `<ul class="people">${w.list.map((p) => `<li class="${p.active ? 'on' : ''}"><b>${esc(p.name)}</b><span>${p.room ? `Room ${byId.has(p.room) ? roomLink(byId.get(p.room)) : esc(p.room)}` : 'Choosing a room'}</span><small>${p.active ? 'Active now' : `Last seen ${ago(p.ago)}`}</small></li>`).join('')}</ul>`
+      : `<p class="quiet">${store.peopleState === 'loading' ? 'Loading…' : 'No volunteer has opened the room report yet.'}</p>`}
+    ${w.empty.length ? `<details><summary>${w.empty.length} unfinished ${w.empty.length === 1 ? 'room' : 'rooms'} with nobody working</summary><div class="row">${w.empty.map(roomLink).join('')}</div></details>` : ''}</div>`;
+}
+
 function drawLive() {
   const sum = summarize(store.setup, store.counts), t = sum.total;
   const done = sum.rooms.filter((r) => r.complete).length;
@@ -34,7 +47,8 @@ function drawLive() {
       `<div class="settle"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
-    <div class="scroll"><table class="data"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
+    ${teamCard(sum.rooms)}
+    <div class="scroll"><table class="data totals"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
       <tbody>${CATS.map((c) => line(catMark(c) + CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line('All', t)}</tfoot></table></div>
     <p class="quiet">Unaccounted adds the size of every room's difference, so +2 in one room does not hide −2 in another.</p>
     <div class="chips">${Object.entries(FILTERS).map(([k, [name, f]]) => `<button data-filter="${k}" aria-pressed="${k === filter}">${name} ${sum.rooms.filter(f).length}</button>`).join('')}</div>
@@ -148,6 +162,7 @@ function drawFiles() {
 
 const draw = redraw(() => {
   if (!store.setup) return;
+  $('#loading')?.remove();
   drawStatus(store); drawJoin();
   const named = !!store.who.name;
   $('#tabs').hidden = !named;
@@ -232,7 +247,8 @@ document.querySelector('main').addEventListener('change', async (e) => {
 });
 
 store.subscribe(draw);
+setInterval(() => { if (!document.hidden && tab === 'live') draw(); }, 30000); // keeps "last seen" right
 store.start().then(async () => {
   offlineReady();
   try { sitePlan = publicPlan(await store.loadSitePlan()); draw(); } catch { /* offline */ }
-}, (e) => { $('#alerts').innerHTML = `<p class="banner bad">${esc(e.message)} Open this page once with internet.</p>`; });
+}, (e) => { $('#loading')?.remove(); $('#alerts').innerHTML = `<p class="banner bad">${esc(e.message)} Open this page once with internet.</p>`; });

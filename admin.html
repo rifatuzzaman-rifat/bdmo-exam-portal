@@ -19,7 +19,9 @@
   <span id="status" class="pill"></span>
 </header>
 <div id="alerts" class="no-print"></div>
+<noscript><p class="banner bad">This page needs JavaScript. Turn it on in your browser settings.</p></noscript>
 <main class="no-print">
+  <p id="loading" class="quiet">Loading…</p>
   <section id="join"></section>
   <nav id="tabs" class="tabs" role="tablist">
     <button role="tab" data-tab="live">Live counts</button>
@@ -30,7 +32,7 @@
   <section id="plan" hidden></section>
   <section id="files" hidden></section>
 </main>
-<footer class="no-print"><a href="index.html">Home</a> <a href="seat.html">Student seat finder</a> <a href="report.html">Room report</a> <span id="offline"></span></footer>
+<footer class="site no-print"><nav aria-label="Pages"><a href="index.html">Home</a> <a href="report.html">Room report</a> <a href="help.html">Seat helper</a> <a href="seat.html">Student page</a></nav><p>Bangladesh Mathematical Olympiad. <a href="https://matholympiad.org.bd">matholympiad.org.bd</a></p><p id="offline"></p></footer>
 <dialog id="room"></dialog>
 <div id="print"></div>
 <script type="module" src="admin.js"></script>

@@ -90,6 +90,13 @@ test('seat helper follows the clock and the plan', () => {
   assert.deepEqual(both.here.map((x) => x.room.name), ['S 401', 'S 404'], 'both possible rooms are shown');
   assert.deepEqual(c.findSeats(p, 200000, ['P', 'S']).here.map((x) => [x.room.name, x.cats.join()]), [['S 401', 'P,S']], 'one card when both sit in one room');
 });
+test('who is working', () => {
+  const now = 1e12, m = 60000, rooms = [{ id: 'a' }, { id: 'b' }, { id: 'c', complete: true }, { id: 'd' }];
+  const p = (id, room, min, state = 'here') => ({ id, name: id, room, state, at: now - min * m });
+  const w = c.whoIsWorking([p('x', 'a', 1), p('y', 'a', 5), p('z', 'b', 9), p('q', 'd', 1, 'away'), p('old', 'b', 900)], rooms, now);
+  assert.equal(w.active, 2); assert.deepEqual(w.crowded[0].names, ['x', 'y']);
+  assert.deepEqual(w.empty.map((r) => r.id), ['b', 'd']); assert.deepEqual(w.list.map((x) => x.id), ['x', 'y', 'q', 'z']);
+});
 test('CSV export neutralises formulas and quotes', () => {
   const setup = { event: { name: 'E' }, rooms: c.planFromCsv('Room,Category,From,To\n=1+1,P,1,9\n') };
   assert.match(c.masterCsv(setup, {}), /,'=1\+1,/);

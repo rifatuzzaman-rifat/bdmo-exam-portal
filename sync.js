@@ -17,6 +17,10 @@ export function createStore({ page }) {
   let stopSetup = null, stopCounts = null, pushTimer = null, pushing = false, again = false;
   let status = config ? 'connecting' : 'files';
   let problem = '', setupClash = null, storageFailed = false;
+  // Who is working: a small extra that must never get in the way of the counts.
+  const BEAT = 5 * 60000, BEATS_PER_HOUR = 40; // keeps 40 phones well inside the free daily limits
+  let people = [], peopleState = 'off', stopPeople = null, clockGap = 0;
+  let beatSent = '', beatBusy = false, beatOffUntil = 0, beatTimer = null, beats = [];
   const listeners = new Set();
   const notify = () => listeners.forEach((f) => f());
   const setStatus = (s, p = '') => { if (s !== status || p !== problem) { status = s; problem = p; notify(); } };
@@ -54,7 +58,7 @@ export function createStore({ page }) {
     const changedEvent = s.event.id !== eventId();
     setup = s;
     save(K.setup, s);
-    if (changedEvent && db && uidNow) listenCounts();
+    if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); beat(); }
   }
   async function loadSitePlan() {
     const res = await fetch('data.json', { cache: 'no-cache' });
@@ -141,8 +145,46 @@ export function createStore({ page }) {
       }
     }, (e) => { stopSetup = null; onError(e); });
     listenCounts();
+    listenPeople();
+    beat();
     pushSetup();
     pushSoon(0);
+  }
+
+  // ----- who is working -----
+  function beat() {
+    clearTimeout(beatTimer);
+    if (page !== 'volunteer' || !db || !uidNow || !eventId() || status === 'needcode' || !navigator.onLine) return;
+    const now = Date.now(), last = beats.at(-1) || 0;
+    const mine = { name: who().name || '', room: scope || '', state: document.hidden ? 'away' : 'here' };
+    const key = JSON.stringify([eventId(), mine]);
+    if (now < beatOffUntil || (key === beatSent && (document.hidden || now - last < BEAT))) return;
+    beats = beats.filter((x) => now - x < 3600000);
+    if (beats.length >= BEATS_PER_HOUR) return;
+    // Wait a moment while someone flicks between rooms, but say "away" at once, before the phone sleeps.
+    if (beatBusy || (!document.hidden && now - last < 5000)) { beatTimer = setTimeout(beat, 5000); return; }
+    beatBusy = true;
+    beats.push(now);
+    fb.setDoc(fb.doc(db, 'events', eventId(), 'presence', uidNow), { ...mine, at: fb.serverTimestamp() })
+      .then(() => { beatSent = key; }, () => { beatOffUntil = Date.now() + 10 * 60000; }) // old rules or limit reached: stay quiet, try later
+      .finally(() => { beatBusy = false; });
+  }
+  function listenPeople() {
+    if (page !== 'control') return;
+    stopPeople?.();
+    people = []; peopleState = 'loading';
+    let first = true;
+    stopPeople = fb.onSnapshot(fb.collection(db, 'events', eventId(), 'presence'), (snap) => {
+      people = snap.docs.map((d) => {
+        const x = d.data();
+        return { id: d.id, name: String(x.name || 'Unknown'), room: String(x.room || ''), state: x.state, at: x.at?.toMillis?.() || 0 };
+      });
+      // A line that arrives live was written just now, which shows how far off this computer's clock is.
+      if (!first && !snap.metadata.fromCache) clockGap = Math.max(...people.map((p) => p.at)) - Date.now();
+      first = false;
+      peopleState = 'on';
+      notify();
+    }, (e) => { stopPeople = null; people = []; peopleState = String(e?.code).includes('permission-denied') ? 'rules' : 'off'; notify(); });
   }
   function takeRemote(e, id, data) {
     let room;
@@ -199,6 +241,7 @@ export function createStore({ page }) {
   setInterval(() => {
     if (!config) return;
     if (!fb || (!uidNow && status !== 'needcode')) return void connect();
+    beat();
     if (status === 'needcode' || !navigator.onLine) return;
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
@@ -207,7 +250,7 @@ export function createStore({ page }) {
   }, 10000);
   addEventListener('online', () => (uidNow ? pushSoon(0) : connect()));
   addEventListener('offline', () => { if (status === 'live') setStatus('offline'); });
-  addEventListener('visibilitychange', () => { if (document.hidden && uidNow) pushSoon(0); });
+  addEventListener('visibilitychange', () => { beat(); if (document.hidden && uidNow) pushSoon(0); });
   addEventListener('storage', (ev) => {
     if (ev.key?.startsWith(K.counts)) {
       const e = ev.key.slice(K.counts.length), disk = load(ev.key, {}), mine = counts(e);
@@ -228,6 +271,9 @@ export function createStore({ page }) {
     get setupClash() { return setupClash; },
     get setupUnsent() { return !!load(K.unsentSetup, null); },
     get who() { return who(); },
+    get people() { return people; },
+    get peopleState() { return peopleState; },
+    get clockGap() { return clockGap; },
     get counts() { return counts(); },
     room: (id) => counts()[id] || emptyRoom(),
     unsent: () => unsent(),
@@ -260,9 +306,10 @@ export function createStore({ page }) {
       save(K.who, { ...who(), role });
       uidNow = auth.currentUser.uid;
       setStatus('connecting');
+      beatOffUntil = 0;
       listen();
     },
-    watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); } },
+    watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); beat(); } },
     setValue(roomId, key, v, seenIds) {
       const room = this.room(roomId);
       putRoom(eventId(), roomId, { f: { [key]: setReg(room.f[key], v, who().name || 'Unknown', Date.now(), seenIds) }, n: {} });

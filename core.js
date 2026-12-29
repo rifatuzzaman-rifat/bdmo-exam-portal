@@ -435,6 +435,22 @@ export function masterCsv(setup, counts) {
 }
 
 // ---------------------------------------------------------------------------
+// Who is working. Phones report every five minutes while the page is open.
+
+export function whoIsWorking(people, rooms, now) {
+  const list = people.filter((p) => now - p.at < 12 * 3600000)
+    .map((p) => ({ ...p, ago: Math.max(0, Math.floor((now - p.at) / 60000)), active: p.state === 'here' && now - p.at < 6.5 * 60000 }))
+    .sort((a, b) => b.active - a.active || (a.active ? a.name.localeCompare(b.name) : a.ago - b.ago));
+  const inRoom = (id) => list.filter((p) => p.active && p.room === id);
+  return {
+    list,
+    active: list.filter((p) => p.active).length,
+    crowded: rooms.filter((r) => inRoom(r.id).length > 1).map((r) => ({ room: r, names: inRoom(r.id).map((p) => p.name) })),
+    empty: rooms.filter((r) => !r.complete && !inRoom(r.id).length),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Backup files
 
 export function makeBundle(setup, counts, by) {
