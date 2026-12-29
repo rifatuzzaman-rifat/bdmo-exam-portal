@@ -113,6 +113,7 @@ try {
 render();
 loadPlan();
 addEventListener('online', loadPlan);
+addEventListener('visibilitychange', () => { if (!document.hidden) loadPlan(); }); // a corrected plan reaches a page left open
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { ready = true; render(); }).catch(() => {});
 }

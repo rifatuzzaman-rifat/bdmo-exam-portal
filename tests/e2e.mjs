@@ -347,9 +347,17 @@ try {
   await w.page.click('[data-tab=plan]'); await field(w.page, 'Room, room S 401').fill('S 999'); await w.page.click('[data-do=saveplan]'); await has(w.page, '#plan', 'Students still see an older plan'); await w.page.click('#plan [data-tab=super]');
   await su('publish'); await note('Published.'); await note('Students see the current seat plan');
   const seen = await (await fetch('http://127.0.0.1:9000/plan.json?ns=demo-bdmo')).json(); assert.deepEqual(Object.keys(JSON.parse(seen.json)).sort(), ['event', 'rooms', 'times'], 'only the plan is public');
-  await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
-  await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
-  step('one button publishes to students, only for the superadmin, and works offline after');
+  await p.page.reload(); await has(p.page, '.roomno', 'S 999');
+  // From now on saving is enough: a new exam time reaches pages that are already open
+  const hp = await p.ctx.newPage(); hp.setDefaultTimeout(15000); await hp.goto(`${base}/help.html`); await has(hp, '.turns', '১০:০০');
+  await w.page.click('[data-tab=plan]'); for (const [c, t] of [['Primary', '08:15'], ['Junior', '12:30']]) await field(w.page, `${c} start`).fill(t); await w.page.click('[data-do=saveplan]'); await has(w.page, '#plan .good', 'Students see it too');
+  const wake = (q) => q.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))); await wake(p.page); await wake(hp);
+  await has(p.page, '.ticket', '৮:১৫'); await has(hp, '.turns', '৮:১৫'); await has(hp, '.turns', '১২:৩০'); await hp.close(); await w.page.click('[data-tab=super]');
+  await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
+  await w.page.setViewportSize({ width: 900, height: 900 }); await w.page.evaluate(() => { document.querySelector('[data-rules]').open = true; });
+  assert.ok(await w.page.evaluate(() => { const r = document.querySelector('#super pre'), c = r.closest('.card'); return r.getBoundingClientRect().right <= c.getBoundingClientRect().right; }), 'the rules text stays inside its card'); await w.shot('super-900');
+  await w.page.evaluate(() => { document.querySelector('[data-rules]').open = false; }); await w.page.setViewportSize({ width: 1280, height: 900 }); await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
+  step('one button publishes to students, later saves reach open pages, and it works offline after');
 
   // A second superadmin
   await w.page.fill('[data-f=newname]', 'Nadia'); await w.page.fill('[data-f=newmail]', 'nadia@example.com'); await su('add'); await note('Nadia is a superadmin'); await has(w.page, '.people.plain', 'nadia@example.com');
@@ -370,6 +378,7 @@ try {
   await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#join .bad', 'removed this device');
   await w.page.click('summary:has-text("1 removed")'); await su('allow'); await note('can enter the code again'); await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live');
   await w.page.fill('[data-f=volunteer]', 'short'); await su('codes'); await note('at least 8'); await su('make'); const fresh = await field(w.page, 'Volunteer code').inputValue(), ctl = await field(w.page, 'Control room code').inputValue(); await su('codes'); await note('Codes changed');
+  await has(a.page, '#status', 'Not connected'); await has(c.page, '#status', 'Not connected'); // open pages find out by themselves
   await a.page.getByLabel('Primary Returned plus one').click(); await has(a.page, '#status', 'Not connected, 1 room not sent'); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');
   await c.page.reload(); await joinAs(c.page, 'Control', ctl); await has(c.page, '#status', 'Live'); await has(w.page, '.log', 'Volunteer and Control room code changed'); assert.ok(!(await w.page.locator('.log').innerText()).includes(fresh), 'codes never enter the log');
   // Hand the plan back, and sign out

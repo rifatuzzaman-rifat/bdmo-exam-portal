@@ -16,11 +16,11 @@ const work = roomEditor($('#workroom'), store, { control: true });
 const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawCheck = checkIn($('#check'), store);
-const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; } });
+const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
-let draft = null, planMessage = null, sitePlan = null;
+let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
 editor.onClose = () => dialog.close();
 dialog.addEventListener('close', () => editor.open(null));
@@ -126,7 +126,7 @@ function drawPlan() {
           <td>${used ? '' : `<button class="link" data-del="${i}">Remove</button>`}</td></tr>`;
       }).join('')}</tbody></table></div><button data-do="addroom">Add a room</button></div>
     ${planMessage ? `<div class="banner ${planMessage.ok ? 'good' : 'bad'}">${planMessage.lines.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
-    ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan">Save plan${store.configured ? ' and send to volunteers' : ''}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
+    ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan">Save plan${!store.configured ? '' : boss && wasPublished ? ' and send to volunteers and students' : ' and send to volunteers'}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
     <div class="card"><h2>Start fresh counts</h2><p>Use this after a rehearsal or for the next regional. It keeps the rooms above, saves a backup file of the current counts, and starts everyone from zero.</p>
       <button data-do="fresh">Start fresh</button></div>`}`);
   if (locked) freeze($('#plan'), true, 'input, button:not([data-do=datajson], [data-do=csvsample])');
@@ -169,6 +169,15 @@ function planFromDraft() {
   lines.push(...checkPlan(rooms));
   return { lines: [...new Set(lines)], setup: { event: { ...draft.event }, times, rooms } };
 }
+// Once a plan has been published, every plan the superadmin saves goes to students too.
+async function updateStudents() {
+  if (store.who.role !== 'super' || !wasPublished) return;
+  if (store.setupUnsent || store.setupClash) return; // the warnings above explain what is left to do
+  try {
+    sitePlan = await store.superadmin.publish();
+    planMessage = { ok: true, lines: ['Plan saved. Students see it too.'] };
+  } catch (e) { planMessage = { ok: false, lines: [`Plan saved, but students still see the older one. ${e.message}`] }; }
+}
 async function savePlan(change = (s) => s) {
   const { lines, setup } = planFromDraft();
   if (lines.length) { planMessage = { ok: false, lines }; draw(); return false; }
@@ -176,6 +185,7 @@ async function savePlan(change = (s) => s) {
   dirty = false; draft = freshDraft();
   planMessage = { ok: true, lines: ['Plan saved.'] };
   await saving;
+  await updateStudents();
   draw();
   return true;
 }
@@ -290,5 +300,6 @@ store.subscribe(draw);
 setInterval(() => { if (!document.hidden) draw(); }, 30000); // keeps "last seen" right
 store.start().then(async () => {
   offlineReady();
-  try { sitePlan = publicPlan(await store.loadSitePlan()); draw(); } catch { /* offline */ }
+  const take = (x) => { sitePlan = publicPlan(x.plan); wasPublished ||= x.published; draw(); };
+  try { take(await store.loadSitePlan(take)); } catch { /* offline */ }
 }, (e) => { $('#loading')?.remove(); $('#alerts').innerHTML = `<p class="banner bad">${esc(e.message)} Open this page once with internet.</p>`; });

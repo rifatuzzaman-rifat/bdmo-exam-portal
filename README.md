@@ -44,9 +44,11 @@ In Firestore, open **Data** and press **Start collection**:
 
 Each code needs at least 8 characters. Use something hard to guess. Changing a code here signs out everyone who used the old one.
 
-### 4. Turn on the website
-In the GitHub repository: **Settings > Pages > Deploy from a branch > main > / (root) > Save**.
-The address is `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`.
+### 4. The website
+The address is `https://bdmo-exam-portal.vercel.app/`. Vercel publishes `main` by itself after every merge.
+The site needs no build step, so any plain file host works. The older address, `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`, also follows `main` while GitHub Pages is on.
+
+Use one address for everyone. Phones keep sign-ins and unsent counts separately for each address, although counts that are sent reach the same place.
 
 ### 5. Superadmin (optional, one time)
 Until this is done, everything works with the two codes alone.
@@ -71,7 +73,7 @@ If a superadmin cannot sign in on the day: volunteers and the control room are n
    - CSV with `Room, Category, Roll` and one student on each line, or
    - the JSON format used in March 2026 (see `tests/plan-2026.json`).
 3. Press **Save plan**.
-4. **Superadmin > Publish seat plan to students**. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
+4. **Superadmin > Publish seat plan to students**. After the first time, **Save plan** by a superadmin publishes by itself. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
 6. Ask everyone to open their page once on good internet, until it says it is ready to work offline.
 7. Print the blank room sheets as a paper backup.
@@ -121,7 +123,7 @@ A volunteer presses **Ask for help** and picks what they need or writes a messag
 - Volunteers see the answer only while their page is open. The site cannot send a notification to a locked phone.
 
 ## Free limits
-Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use the database. If the limit is reached, the site keeps working from the phone and files.
+Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use Firestore. If the limit is reached, the site keeps working from the phone and files.
 
 ## For developers
 ```
