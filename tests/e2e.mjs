@@ -185,6 +185,41 @@ try {
   await c.page.click('[data-do=undo]');
   step('old files stay harmless, other events refused, CSV and print correct, categories with counts locked');
 
+  // Handover: extra questions first, answer scripts after the exam
+  await a.page.reload(); const vol = await a.page.locator('[aria-label="Primary Present"]').inputValue(), ret = await a.page.locator('[aria-label="Primary Returned"]').inputValue();
+  assert.ok(+vol > 0 && +ret > 0);
+  const hidden = (p) => p.evaluate(() => { window.printed = ''; });
+  await c.page.click('[data-tab=check]'); await has(c.page, '.rounds [aria-pressed=true]', 'Extra questions'); await c.page.fill('[data-ci-search]', '401'); await c.page.click('[data-ci-room="s-401"]');
+  assert.doesNotMatch(await c.page.locator('.checkin').innerText(), /volunteer entered|Matches/, 'the volunteer count is hidden at first');
+  await field(c.page, 'Primary Extra questions').fill(String(+ret - 1)); await c.page.keyboard.press('Enter');
+  await has(c.page, '.checkin .bad', '1 paper missing'); await has(c.page, '.checkin .bad', `The volunteer entered ${ret}`);
+  assert.equal(await c.page.evaluate(() => document.activeElement.dataset.ci), 'S.unused', 'Enter moves to the next box');
+  await c.page.fill('[data-ci-by]', 'Rahim'); await c.page.evaluate(() => { document.activeElement.blur(); document.querySelector('.rounds').scrollIntoView(); }); await has(c.page, '#status', 'all sent'); await c.shot('handover-control');
+  await c.page.click('[data-ci-next]'); await has(c.page, '#check .roombtn', 'Does not match'); await has(c.page, '#check .tile.bad', '1');
+  await c.page.click('[data-tab=live]'); await has(c.page, '#live .banner', 'S 401 (extra questions)');
+  assert.equal(await a.page.locator('[aria-label="Primary Returned"]').inputValue(), ret, 'the volunteer number is untouched');
+  // A second control room device corrects it, then receives the scripts
+  const e2 = await device('control-2'); await e2.page.goto(`${base}/admin.html`); await joinAs(e2.page, 'Nadia', 'ctl-code-2027'); await has(e2.page, '#live .banner', 'S 401');
+  await e2.page.click('#live [data-tab=check]'); await e2.page.click('[data-ci-room="s-401"]'); await has(e2.page, '.checkin .bad', '1 paper missing');
+  await e2.page.waitForFunction(() => document.querySelector('[data-ci-by]').value === 'Rahim'); assert.ok(await wide(e2.page) <= 0, 'handover scrolls sideways');
+  await field(e2.page, 'Primary Extra questions').fill(ret); await e2.page.keyboard.press('Enter'); await has(e2.page, '.checkin .good', 'Matches the volunteer'); await e2.shot('handover-phone');
+  await e2.page.click('.rounds [data-ci-round=scripts]'); await has(e2.page, '.checkin .warn', 'Extra questions for this room: not finished'); assert.equal(await e2.page.locator('[data-ci-by]').inputValue(), '', 'each round has its own name');
+  await field(e2.page, 'Primary Answer scripts').fill(vol); await e2.page.fill('[data-ci-by]', 'Karim'); await e2.page.click('[data-ci-next]');
+  await has(e2.page, '#check .roombtn', 'Not finished'); await c.page.locator('#live .banner', { hasText: 'do not match the volunteer' }).waitFor({ state: 'detached' });
+  await c.page.click('[data-tab=check]'); await c.page.click('.rounds [data-ci-round=scripts]'); await has(c.page, '#check .roombtn', 'Not finished'); await c.page.click('[data-ci-room="s-401"]');
+  await c.page.waitForFunction(() => document.querySelector('[data-ci-by]').value === 'Karim'); await has(c.page, '.checkin', 'Received by Nadia');
+  // Clearing the only number in a room must reach everyone
+  await c.page.click('[data-ci-close]'); await c.page.fill('[data-ci-search]', ''); await c.page.click('[data-ci-room]:has-text("S 402")'); await c.page.locator('[data-ci]').first().fill('9'); await c.page.locator('[data-ci]').first().blur(); await has(e2.page, '[data-ci-room]:has-text("S 402")', /Not finished|No volunteer/);
+  await c.page.locator('[data-ci]').first().fill(''); await c.page.locator('[data-ci]').first().blur(); await has(e2.page, '[data-ci-room]:has-text("S 402")', 'Waiting');
+  await c.page.click('[data-tab=files]'); await hidden(c.page); await c.page.click('[data-do=p-check]'); await c.page.waitForFunction(() => window.printed); assert.match(await c.page.evaluate(() => window.printed), /Handover: extra questions[\s\S]*Rahim[\s\S]*Handover: answer scripts[\s\S]*Karim/i);
+  // The page follows the exam clock, but not while a room is open
+  const at = (t) => e2.page.clock.setFixedTime(new Date(`2027-01-02T${t}:00+06:00`)), on = (x) => has(e2.page, '#check [aria-pressed=true]', x), again = async () => { await e2.page.fill('[data-ci-search]', 'S'); await e2.page.fill('[data-ci-search]', ''); };
+  await at('10:20'); await e2.page.reload(); await e2.page.click('[data-tab=check]'); await on('10:00 AM'); await on('Extra questions');
+  await e2.page.click('[data-ci-room="s-401"]'); await at('11:01'); await again(); await on('Extra questions'); await e2.page.click('[data-ci-next]'); await on('Answer scripts');
+  await e2.page.click('[data-ci-round=unused]'); await again(); await on('Extra questions'); await at('14:20'); await again(); await on('2:00 PM'); await on('Extra questions'); await at('15:00'); await again(); await on('Answer scripts');
+  await e2.ctx.close(); await c.page.click('[data-tab=plan]');
+  step('extra questions and scripts are counted again in the control room, without touching the volunteer count');
+
   // Fresh start
   const [backup] = await Promise.all([c.page.waitForEvent('download'), c.page.click('[data-do=fresh]')]);
   assert.ok(JSON.parse(readFileSync(await backup.path(), 'utf8')).counts['s-401']);

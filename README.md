@@ -75,6 +75,18 @@ Each number remembers which earlier edits it replaced. If two people change the 
 - Unaccounted = Sent − Returned − Present
 - The total adds the size of each room's difference, so +2 and −2 do not cancel.
 
+## Handover
+Volunteers bring papers to the control room twice for every exam. Under **Handover**, the control room opens the room and counts them again.
+
+1. **Extra questions**, about 20 minutes after the start. The number should equal **Returned**.
+2. **Answer scripts**, after the exam. The number should equal **Present**.
+
+- The page opens on the round and exam that fit the time. Both can be changed by hand.
+- The volunteer's number stays hidden until the control room types its own, so the two counts are independent.
+- The two counts are stored apart. A recount never changes the volunteer's number, and a difference stays visible until one side is corrected.
+- Each round keeps who brought the papers, who counted them and when.
+- **Handover lists** under **Print & files** prints both rounds for signing. The master CSV and room sheets include them too.
+
 ## Who is working
 The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Seat helper phones are not listed, because that page has no sign-in.
 
