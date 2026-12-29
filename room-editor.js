@@ -169,7 +169,6 @@ export function drawStatus(store) {
   el.className = `pill ${cls}`;
   el.textContent = text;
   const a = [];
-  if (store.setup?.sample) a.push('<p class="banner warn">Sample seat plan. Use it for practice only.</p>');
   if (store.problem) a.push(`<p class="banner bad">${esc(store.problem)}</p>`);
   if (store.storageFailed) a.push('<p class="banner bad">This browser cannot save. Turn off private browsing or free some space, or your counts will be lost.</p>');
   if (!store.configured) a.push('<p class="banner">Live sync is not set up yet. Counts stay on this device. Share them as a file.</p>');

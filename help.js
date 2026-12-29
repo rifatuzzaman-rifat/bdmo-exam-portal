@@ -5,7 +5,6 @@ import { CATS, CAT_NAME, CAT_NAME_BN, catMark, cleanSetup, sessionNow, dhakaNow,
 const T = {
   bn: { org: 'বাংলাদেশ গণিত অলিম্পিয়াড', home: 'প্রথম পাতা',
     title: 'আসন সহায়ক', other: 'English', roll: 'পরীক্ষার্থীর রোল নম্বর', next: 'পরের জন', report: 'রুমের হিসাব', student: 'পরীক্ষার্থীদের পাতা', and: ' ও ', or: ' বা ',
-    sample: 'এটি নমুনা তথ্য। আসল আসন বিন্যাস এখনো দেওয়া হয়নি।',
     all: 'সব ক্যাটাগরি', now: (t) => `এখন ${t}`, test: 'পরীক্ষামূলক সময়', soon: (n) => `শুরু হতে ${n} বাকি`, begun: (n) => `${n} আগে শুরু হয়েছে`, over: 'পরীক্ষা শেষ',
     notToday: (d) => `পরীক্ষার দিন ${d}। এখন প্রথম পর্ব দেখানো হচ্ছে।`, later: (t, c) => `${t}-এ নিজে থেকেই ${c} দেখাবে।`, last: 'এটিই শেষ পর্ব।',
     manual: 'তুমি নিজে বেছেছ।', auto: 'সময় অনুযায়ী দেখাও',
@@ -15,7 +14,6 @@ const T = {
   },
   en: { org: 'Bangladesh Mathematical Olympiad', home: 'Home',
     title: 'Seat helper', other: 'বাংলা', roll: "Student's roll number", next: 'Next', report: 'Room report', student: 'Student page', and: ' and ', or: ' or ',
-    sample: 'This is sample data. The real seat plan is not here yet.',
     all: 'All categories', now: (t) => `Now ${t}`, test: 'Test time', soon: (n) => `Starts in ${n}`, begun: (n) => `Started ${n} ago`, over: 'Exam over',
     notToday: (d) => `The exam is on ${d}. Showing the first session.`, later: (t, c) => `Changes to ${c} by itself at ${t}.`, last: 'This is the last session.',
     manual: 'You chose this.', auto: 'Follow the clock',
@@ -93,8 +91,6 @@ function draw() {
   $('#lang').textContent = t().other;
   $('#lang').lang = lang === 'bn' ? 'en' : 'bn';
   if (!plan) { if (failed) $('#result').innerHTML = `<p class="banner bad">${t().fail}</p>`; return; }
-  $('#sample').hidden = !plan.sample;
-  $('#sample').textContent = t().sample;
   $('#offline').textContent = stale ? t().old : ready ? t().ready : '';
   const s = state();
   drawNow(s);

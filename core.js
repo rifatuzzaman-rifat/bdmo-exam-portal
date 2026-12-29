@@ -209,7 +209,6 @@ export function cleanSetup(s) {
     if (t && /^\d\d:\d\d$/.test(t.start)) times[c] = { start: t.start, ...(/^\d\d:\d\d$/.test(t.end) ? { end: t.end } : {}) };
   }
   return {
-    sample: !!s.sample,
     rev: Number.isInteger(s.rev) ? s.rev : 0,
     by: cleanStr(s.by, 60),
     at: Number.isFinite(s.at) ? s.at : 0,
@@ -234,8 +233,8 @@ export function cleanSetup(s) {
 
 // What students see: everything except who edited the plan and when.
 export function publicPlan(setup) {
-  const { sample, event, times, rooms } = cleanSetup(setup);
-  return { sample, event, times, rooms };
+  const { event, times, rooms } = cleanSetup(setup);
+  return { event, times, rooms };
 }
 
 export function planFromCsv(text) {

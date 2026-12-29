@@ -4,7 +4,7 @@ import { CATS, CAT_NAME, FIELD_NAME, summarize, rollsLabel, esc, stamp } from '.
 const n = (v) => (v === null ? '' : v);
 const s = (v) => (v === null ? '' : v > 0 ? `+${v}` : v);
 const head = (setup, title) => `<header><img src="logo.png" alt=""><div><b>${esc(setup.event.name)}</b><br>${esc(setup.event.venue)}<br>${esc(setup.event.date)}</div><div class="r"><b>${title}</b><br>Printed ${stamp(Date.now())}</div></header>
-  ${setup.sample ? '<p class="flag">SAMPLE DATA. NOT FOR EXAM USE.</p>' : ''}`;
+`;
 const clashText = (r) => r.conflicts.map((c) => `${CAT_NAME[c.cat]} ${FIELD_NAME[c.field]}: ${c.heads.map((h) => `${h.v ?? 'blank'} (${esc(h.by)}, ${stamp(h.at)})`).join(' or ')}`).join('<br>');
 const signs = (names) => `<div class="signs">${names.map((x) => `<div><span></span>${x}<br><small>Name, signature, time</small></div>`).join('')}</div>`;
 

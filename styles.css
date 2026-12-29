@@ -53,7 +53,7 @@ input[type=checkbox] { width: 22px; min-height: 22px; height: 22px; flex: none; 
 .pill.warn { background: var(--yellow); color: #3a2600; } .pill.ok { background: var(--good-soft); color: var(--good); }
 .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 label { display: grid; gap: 4px; font-weight: 600; }
-label.button { display: inline-flex; } label.check, label.inline { display: flex; align-items: center; gap: 10px; } label.inline input { width: 76px; }
+label.button { display: inline-flex; } label.inline { display: flex; align-items: center; gap: 10px; } label.inline input { width: 76px; }
 
 /* top bar on staff pages */
 .bar { background: #fff; color: var(--ink); border-bottom: 1px solid var(--line); }
@@ -83,7 +83,6 @@ body:not(.wide) .bar { padding-inline: max(16px, calc(50vw - 324px)); }
 .cat input:focus-visible + span { outline: 3px solid var(--yellow); outline-offset: 2px; box-shadow: 0 0 0 2px var(--deep); }
 #roll { font-size: 1.8rem; font-weight: 700; min-height: 64px; border-width: 2px; }
 .ticket { background: var(--paper); border-radius: 16px; position: relative; overflow: hidden; }
-.ticket .flag { background: var(--yellow); color: #3a2600; font-weight: 700; padding: 8px 20px; }
 .ticket .who { background: var(--cat); color: var(--on); display: flex; align-items: center; padding: 14px 20px; font-size: 1.25rem; } .ticket .who .mark { background: var(--on); font-size: 1.4rem; } .ticket .who span { margin-left: auto; font-weight: 600; }
 .place { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px; }
 .place > div { min-width: 0; }
