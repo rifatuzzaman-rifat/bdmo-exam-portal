@@ -196,6 +196,13 @@ select { font: inherit; color: inherit; border: 1.5px solid var(--line); border-
 .people li::before { content: ""; position: absolute; left: 2px; top: 19px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #8c9bb0; } .people .on::before { background: #0a9a6c; border-color: #0a9a6c; }
 .people b { overflow-wrap: anywhere; } .people li > span { text-align: right; } .people small { grid-column: 1 / -1; } .people .on small { color: var(--good); font-weight: 600; } .people .link { min-height: 32px; padding: 2px; }
 
+/* superadmin */
+.message { background: var(--deep); color: #fff; } .message p { font-size: 1.15rem; } .message small { color: #dbe9f8; }
+.desks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; align-items: start; }
+.people.plain { grid-template-columns: minmax(0, 1fr); max-height: 420px; overflow-y: auto; } .plain li { padding-left: 0; } .plain li::before { content: none; }
+.log { list-style: none; margin: 0; padding: 0; } .log li { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--line); } .log p { grid-column: 2 / -1; white-space: pre-line; overflow-wrap: anywhere; } .log b { overflow-wrap: anywhere; } .log span { font-weight: 600; }
+#super pre { background: var(--ground); border-radius: 8px; padding: 12px; overflow: auto; max-height: 220px; font-size: .8rem; user-select: all; }
+
 noscript .banner { margin: 16px; }
 
 /* print */
@@ -215,7 +222,7 @@ noscript .banner { margin: 16px; }
   #print .signs { display: flex; gap: 18pt; margin-top: 40pt; break-inside: avoid; } #print .signs div { flex: 1; } #print .signs span { display: block; border-top: 1pt solid #000; margin-bottom: 3pt; }
 }
 
-@media (max-width: 480px) { .tabs:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .tabs button { background: var(--paper); padding: 8px 11px; } .join .primary { justify-self: stretch; }
+@media (max-width: 480px) { .log li { grid-template-columns: minmax(0, 1fr) auto; } .log li > small { grid-column: 1 / -1; } .log p { grid-column: 1 / -1; } .tabs:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .tabs button { background: var(--paper); padding: 8px 11px; } .join .primary { justify-self: stretch; }
   .totals { font-size: .92rem; } .totals th, .totals td { padding-inline: 7px; } .totals th:first-child { padding-left: 12px; } .totals thead th { font-size: .78rem; padding-inline: 5px; } .totals thead th:last-child, .totals td:last-child { padding-right: 12px; } .totals tbody th { white-space: normal; line-height: 1.25; } .totals tbody th .mark { float: left; margin: .22em .4em 0 0; } .totals th:nth-child(2), .totals td:nth-child(2), .totals th:nth-child(6), .totals td:nth-child(6) { display: none; }
   .tiles { grid-template-columns: 1fr 1fr; } .tile.main { grid-column: 1 / -1; } .tile { padding: 12px 14px; } .tile b { font-size: 2rem; } }
 @media (min-width: 900px) {

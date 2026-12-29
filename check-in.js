@@ -1,6 +1,6 @@
 // Handover: the control room counts each room's answer scripts when they arrive, and compares with the students present.
 import { CATS, CAT_NAME, catMark, MAX_COUNT, checkId, checkIns, isConflict, regValue, dhakaNow, clock, esc, toLatinDigits } from './core.js';
-import { $, paint, timeOf } from './room-editor.js';
+import { $, paint, timeOf, freeze } from './room-editor.js';
 
 const STATE = { waiting: ['', 'Waiting'], part: ['warn', 'Not finished'], bad: ['bad', 'Does not match'], novol: ['warn', 'No volunteer count'], ok: ['ok', 'Matches'] };
 const FILTERS = { all: ['All', () => true], waiting: ['Waiting', (u) => u.state === 'waiting'], bad: ['Do not match', (u) => u.state === 'bad'], part: ['Not finished', (u) => u.state === 'part' || u.state === 'novol'], ok: ['Match', (u) => u.state === 'ok'] };
@@ -56,6 +56,7 @@ export function checkIn(el, store) {
       <input type="search" data-ci-search data-keep="ci.search" placeholder="Which room has arrived?" aria-label="Search rooms to receive" value="${esc(query)}">
       <div class="chips">${Object.entries(FILTERS).map(([k, [name, f]]) => `<button data-ci-filter="${k}" aria-pressed="${k === filter}">${name} ${here.filter(f).length}</button>`).join('')}</div>
       <div class="roomgrid">${list.map((u) => `<button class="roombtn" data-ci-room="${esc(u.room.id)}"><b>${esc(u.room.name)}</b><small>${esc(u.room.where)}</small><span class="marks">${u.rows.map((r) => `${catMark(r.cat)}<span title="${CAT_NAME[r.cat]}">${r.cat}</span>`).join('')}</span><em class="${STATE[u.state][0]}">${STATE[u.state][1]}</em></button>`).join('') || '<p>No rooms here.</p>'}</div>`);
+    freeze(el, store.frozen, '[data-ci], [data-ci-by]');
   }
 
   el.addEventListener('focusin', (e) => { const key = e.target.dataset.ci, u = key && current(); if (u && seen?.key !== key) seen = { key, ids: idsOf(reg(u, key)) }; });

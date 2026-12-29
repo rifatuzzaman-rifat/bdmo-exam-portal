@@ -510,6 +510,88 @@ export function whoIsWorking(people, rooms, now) {
 }
 
 // ---------------------------------------------------------------------------
+// Superadmin: the locks and message everyone follows, and the activity log
+
+export const NO_STATE = { planLocked: false, frozen: '', message: {} };
+export function cleanState(x) {
+  const m = x?.message || {};
+  return {
+    planLocked: x?.planLocked === true, frozen: cleanStr(x?.frozen, 60),
+    message: m.text ? { id: cleanStr(m.id, 40), text: cleanStr(m.text, 300), by: cleanStr(m.by, 60), at: Number.isFinite(m.at) ? m.at : 0 } : {},
+  };
+}
+const LOG_NAME = { ...FIELD_NAME, scripts: 'Answer scripts', scriptsBy: 'Brought by' };
+const said = (v) => v ?? 'blank';
+// What a person would say changed between two copies of a room, with the old and new values.
+export function countChanges(before, after, name) {
+  const out = [], sign = (by) => (by && by !== name ? ` (${by})` : '');
+  for (const key of Object.keys(after?.f || {})) {
+    const a = before?.f?.[key], b = after.f[key], [cat, f] = key.split('.'), label = `${CAT_NAME[cat]} ${LOG_NAME[f]}`;
+    if (isConflict(b)) {
+      if (!isConflict(a) || a.h.length !== b.h.length) out.push(`${label}: two different numbers, ${b.h.map((h) => `${said(h.v)} (${h.by})`).join(' and ')}`);
+    } else if (isConflict(a)) out.push(`${label}: ${a.h.map((h) => said(h.v)).join(' or ')} settled as ${said(regValue(b))}${sign(latest(b)?.by)}`);
+    else if (regValue(a) !== regValue(b)) out.push(`${label}: ${said(regValue(a))} → ${said(regValue(b))}${sign(latest(b)?.by)}`);
+  }
+  for (const [id, n] of Object.entries(after?.n || {})) if (!before?.n?.[id]) out.push(`Note: ${n.t}${sign(n.by)}`);
+  return out;
+}
+export function planChanges(a, b) {
+  if (!a) return ['First seat plan saved'];
+  const out = [], line = (label, x, y) => { if ((x ?? '') !== (y ?? '')) out.push(`${label}: ${x || 'blank'} → ${y || 'blank'}`); };
+  if (a.event.id !== b.event.id) out.push('Counts started again from zero, or moved to another event');
+  for (const [k, label] of [['name', 'Event name'], ['nameBn', 'Event name in Bangla'], ['venue', 'Venue'], ['venueBn', 'Venue in Bangla'], ['date', 'Date']]) line(label, a.event[k], b.event[k]);
+  const time = (t) => (t ? `${t.start}${t.end ? ` to ${t.end}` : ''}` : '');
+  for (const c of CATS) line(`${CAT_NAME[c]} time`, time(a.times[c]), time(b.times[c]));
+  const old = new Map(a.rooms.map((r) => [r.id, r]));
+  for (const r of b.rooms) {
+    const o = old.get(r.id);
+    old.delete(r.id);
+    if (!o) { out.push(`Room ${r.name} added`); continue; }
+    line(`Room ${o.name} name`, o.name, r.name); line(`Room ${r.name} location`, o.where, r.where); line(`Room ${r.name} location in Bangla`, o.whereBn, r.whereBn);
+    for (const c of CATS) {
+      line(`Room ${r.name}, ${CAT_NAME[c]} rolls`, rollsLabel(o.cats[c]?.rolls), rollsLabel(r.cats[c]?.rolls));
+      if (rollsLabel(o.cats[c]?.rolls) === rollsLabel(r.cats[c]?.rolls) && formatRanges(o.cats[c]?.rolls) !== formatRanges(r.cats[c]?.rolls)) out.push(`Room ${r.name}, ${CAT_NAME[c]}: roll list changed`);
+      line(`Room ${r.name}, ${CAT_NAME[c]} seats`, String(o.cats[c]?.seats ?? ''), String(r.cats[c]?.seats ?? ''));
+    }
+  }
+  for (const o of old.values()) out.push(`Room ${o.name} removed`);
+  return out;
+}
+// Long lists are cut, so that a log entry can never be too big to save.
+export function logText(lines, max = 2800) {
+  let text = '', n = 0;
+  for (const l of lines) { if (text.length + l.length > max) break; text += (n++ ? '\n' : '') + l; }
+  return n < lines.length ? `${text}${n ? '\n' : ''}and ${lines.length - n} more changes` : text;
+}
+// The edits that bring counts back to a backup, as [room, field, value]. Nothing is removed from the history.
+export function restoreEdits(now, backup) {
+  const out = [];
+  for (const id of new Set([...Object.keys(now), ...Object.keys(backup)])) {
+    for (const key of new Set([...Object.keys(now[id]?.f || {}), ...Object.keys(backup[id]?.f || {})])) {
+      const have = now[id]?.f?.[key], want = regValue(backup[id]?.f?.[key]);
+      if (regValue(have) !== want || isConflict(have)) out.push([id, key, want]);
+    }
+  }
+  return out;
+}
+// A code that is easy to read aloud: no letters or digits that look alike.
+export function newCode(word) {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', b = crypto.getRandomValues(new Uint32Array(8));
+  const c = Array.from(b, (x) => abc[x % abc.length]).join('');
+  return `${word}-${c.slice(0, 4)}-${c.slice(4)}`;
+}
+// Rules for the Realtime Database, which holds only the published seat plan.
+export const publishRules = (firstId) => JSON.stringify({ rules: {
+  plan: {
+    '.read': true,
+    '.write': `auth != null && (auth.uid === '${firstId}' || root.child('publishers').child(auth.uid).val() === true)`,
+    '.validate': "newData.child('json').isString() && newData.child('json').val().length < 400000 && newData.child('at').val() === now",
+    $other: { '.validate': "$other === 'json' || $other === 'at'" },
+  },
+  publishers: { '.read': `auth != null && auth.uid === '${firstId}'`, '.write': `auth != null && auth.uid === '${firstId}'`, $uid: { '.validate': 'newData.isBoolean()' } },
+} }, null, 2);
+
+// ---------------------------------------------------------------------------
 // Backup files
 
 export function makeBundle(setup, counts, by) {

@@ -1,4 +1,5 @@
-import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, cleanSetup, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
+import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
+import { getPlan } from './plan.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড',
@@ -97,13 +98,10 @@ $('#result').addEventListener('click', (e) => {
   search();
 });
 
+const take = (x) => { ({ plan, stale } = x); failed = false; };
 async function loadPlan() {
   try {
-    const res = await fetch('data.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(res.status);
-    stale = res.headers.get('x-saved-copy') === '1';
-    plan = cleanSetup(await res.json());
-    failed = false;
+    take(await getPlan((x) => { take(x); render(); }));
   } catch { failed = true; }
   render();
 }

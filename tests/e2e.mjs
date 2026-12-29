@@ -227,11 +227,20 @@ try {
 
   // Rules published before this feature: counts must work as before
   const setRules = (t) => fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-bdmo:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: t }] } }) });
-  const rules = readFileSync('firestore.rules', 'utf8');
-  assert.ok((await setRules(rules.replace(/match \/events\/\{eventId\}\/presence[\s\S]*?\n    \}\n/, '').replace(/match \/events\/\{eventId\}\/help[\s\S]*?\n    \}\n/, ''))).ok);
+  const rules = readFileSync('firestore.rules', 'utf8'), before = readFileSync('tests/firestore-before-superadmin.rules', 'utf8');
+  assert.ok((await setRules(before.replace(/match \/events\/\{eventId\}\/presence[\s\S]*?\n    \}\n/, '').replace(/match \/events\/\{eventId\}\/help[\s\S]*?\n    \}\n/, ''))).ok);
   await c.page.reload(); await has(c.page, '#help .banner', 'publish the new security rules'); await has(c.page, '#status', 'all sent');
   await b.page.reload(); await b.page.getByLabel('Secondary Present plus one').click(); await has(b.page, '#status', 'all sent'); await has(b.page, '.roomhead', 'Sent'); await b.page.locator('[data-ask]').waitFor({ state: 'hidden' });
   await has(c.page, '.rooms', 'Karim');
+  // The rules in use today, before superadmins: everything works, and superadmin sign-in explains itself
+  await setRules(before); await c.page.reload(); await has(c.page, '.team', 'Who is working');
+  await c.page.click('[data-tab=plan]'); await field(c.page, 'Venue').fill('Old rules hall'); await c.page.click('[data-do=saveplan]'); await has(c.page, '#plan', 'Plan saved'); await c.page.locator('#plan .banner', { hasText: 'not been sent' }).waitFor({ state: 'detached' });
+  await b.page.getByLabel('Secondary Present plus one').click(); await has(b.page, '#status', 'all sent');
+  const account = async (email, password) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })).json()).localId;
+  const bossId = await account('boss@example.com', 'a long password 1');
+  const superIn = async (page, email, password) => { await page.click('[data-super]'); await page.fill('[name=email]', email); await page.fill('[name=password]', password); await page.click('[data-superform] .primary'); };
+  const w = await device('boss', { width: 1280, height: 900 }); await w.page.goto(`${base}/admin.html`);
+  await superIn(w.page, 'boss@example.com', 'a long password 1'); await has(w.page, '#join .bad', 'rules are not published');
   await setRules(rules); await c.page.reload(); await has(c.page, '.team', 'Who is working');
   step('site works the same until the new rules are published');
 
@@ -283,6 +292,90 @@ try {
   await has(a.page, '#status', 'Not connected, 1 room not sent');
   await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'all sent');
   step('changed code locks out old phones, and unsent counts go through after rejoining');
+
+  // ----- superadmin -----
+  await superIn(c.page, 'boss@example.com', 'wrong password'); await has(c.page, '#join .bad', 'not right'); await c.page.click('[data-codes]'); await c.page.reload(); await has(c.page, '#status', 'Live');
+  assert.equal(await c.page.locator('#tabs [data-tab=super]').isVisible(), false, 'the control room has no superadmin tab');
+  await w.page.reload(); await superIn(w.page, 'boss@example.com', 'a long password 1'); await has(w.page, '#join .bad', `Your ID: ${bossId}`); await w.shot('super-not-yet');
+  await c.page.click('[data-tab=plan]'); await c.page.locator('[data-do=saveplan]').waitFor(); // the control room keeps the plan until a superadmin exists
+  await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'admins', bossId), { name: 'Boss' })); // by hand, in the Firebase console
+  await w.page.fill('[name=password]', 'a long password 1'); await w.page.click('[data-superform] .primary'); await has(w.page, '#join', 'Superadmin: Boss'); await has(w.page, '#status', 'Live');
+  await has(c.page, '#plan .banner', 'Only the superadmin can change'); assert.equal(await c.page.locator('[data-do=saveplan], [data-do=fresh]').count(), 0); assert.ok(await field(c.page, 'Venue').isDisabled());
+  await a.page.getByLabel('Primary Returned plus one').click(); await has(a.page, '#status', 'all sent');
+  // A change saved offline by the control room before the lock is dropped, not stuck
+  await w.page.click('[data-tab=plan]'); await field(w.page, 'Venue').fill('Superadmin hall'); await w.page.click('[data-do=saveplan]'); await has(w.page, '#plan', 'Plan saved'); await c.page.waitForFunction(() => document.querySelector('[data-path="event.venue"]')?.value === 'Superadmin hall');
+  await c.page.evaluate(() => localStorage.setItem('bdmo.setupUnsent', '{"base":1}')); await c.page.reload(); await c.page.click('[data-tab=plan]'); await has(c.page, '#plan .banner', 'was not sent, and the shared plan is back');
+  step('superadmin sign-in, and the seat plan belongs to the superadmin once set up');
+
+  const su = (x) => w.page.click(`[data-su=${x}]`), note = (t) => has(w.page, '#super .banner', t);
+  await w.page.click('[data-tab=super]'); await has(w.page, '.people.plain', 'Rahim');
+  await w.page.fill('[data-f=message]', 'The exam starts <b>10 minutes</b> late'); await su('tell'); await note('Sent.');
+  for (const d of [a, c]) await has(d.page, '.message', 'The exam starts <b>10 minutes</b> late');
+  await a.page.evaluate(() => scrollTo(0, 0)); await a.shot('super-message'); await a.page.click('[data-seen]'); await a.page.reload(); await has(a.page, '#status', 'all sent'); assert.equal(await a.page.locator('.message').count(), 0);
+  await su('untell'); await c.page.locator('.message').waitFor({ state: 'detached' });
+  step('a message reaches everyone and can be closed or taken down');
+
+  // Lock: also for a phone that was offline when it happened
+  const present = field(a.page, 'Primary Present'), had = await present.inputValue();
+  await a.ctx.setOffline(true); await present.fill('30'); await a.page.keyboard.press('Enter'); await has(a.page, '#status', '1 room not sent');
+  await su('freeze'); await note('Counts are locked.'); await has(c.page, '#alerts', 'Counts are locked'); await a.ctx.setOffline(false);
+  await has(a.page, '#status', 'Counts locked, 1 room not sent'); assert.ok(await present.isDisabled()); await a.page.evaluate(() => scrollTo(0, 0)); await a.shot('super-locked');
+  assert.equal(await a.page.locator('#join form').count(), 0, 'a lock is not taken for a wrong code');
+  await c.page.click('[data-tab=check]'); await c.page.fill('[data-ci-search]', '401'); await c.page.click('[data-ci-room="s-401"]'); assert.ok(await field(c.page, 'Primary Answer scripts').isDisabled());
+  await c.page.click('[data-tab=live]'); await c.page.locator('[data-do=fill]:disabled').waitFor();
+  await su('unfreeze'); await has(a.page, '#status', 'all sent'); await c.page.waitForFunction(() => /Primary\s+\S+\s+\S+\s+\S+\s+30\s/.test(document.querySelector('.rooms').innerText));
+  await has(w.page, '.log', `Primary Present: ${had || 'blank'} → 30`); await has(w.page, '.log', 'Counts reopened'); await has(w.page, '.log', 'Venue: Old rules hall → Superadmin hall'.split(': ')[0]);
+  step('lock stops every count, keeps unsent ones, and reopening sends them; the log has old and new values');
+
+  // Restore a backup
+  await w.page.click('[data-tab=files]'); const [kept] = await Promise.all([w.page.waitForEvent('download'), w.page.click('[data-do=save]')]), keptText = readFileSync(await kept.path());
+  await present.fill('11'); await a.page.keyboard.press('Enter'); await has(a.page, '#status', 'all sent'); await w.page.click('[data-tab=super]'); await has(w.page, '.log', '30 → 11');
+  const [auto] = await Promise.all([w.page.waitForEvent('download'), w.page.setInputFiles('[data-restore]', { name: 'kept.json', mimeType: 'application/json', buffer: keptText })]); assert.match(readFileSync(await auto.path(), 'utf8'), /"v":11/);
+  await note('1 number changed'); await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '30'); await has(w.page, '.log', '11 → 30'); assert.equal(await c.page.locator('.settle').count(), 0, 'no conflict after a restore');
+  // The whole event, after a fresh start by mistake
+  await w.page.click('[data-tab=plan]'); await Promise.all([w.page.waitForEvent('download'), w.page.click('[data-do=fresh]')]); await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '');
+  await w.page.click('[data-tab=super]'); await Promise.all([w.page.waitForEvent('download'), w.page.setInputFiles('[data-restore]', { name: 'kept.json', mimeType: 'application/json', buffer: keptText })]);
+  await note('rooms and times are put back'); await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '30');
+  step('a backup restores one number, and a whole event after Start fresh');
+
+  // Publishing: refused until the database rules are in, then students see it, also offline
+  const live = (path, o) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo`, { ...o, headers: { authorization: 'Bearer owner' } });
+  await live('.settings/rules', { method: 'PUT', body: '{"rules":{".read":false,".write":false}}' });
+  const p = await device('student-live'); await p.page.goto(`${base}/seat.html`); await p.page.click('.cat:has-text("প্রাইমারি")'); await p.page.fill('#roll', '114462'); await p.page.click('.big'); await has(p.page, '.roomno', 'S 401');
+  await su('publish'); await note('Paste the publishing rules'); await live('.settings/rules', { method: 'PUT', body: await w.page.locator('#super pre').innerText() });
+  assert.equal((await fetch('http://127.0.0.1:9000/plan.json?ns=demo-bdmo', { method: 'PUT', body: '{"json":"{}","at":1}' })).status, 401, 'nobody else can publish');
+  await w.page.click('[data-tab=plan]'); await field(w.page, 'Room, room S 401').fill('S 999'); await w.page.click('[data-do=saveplan]'); await has(w.page, '#plan', 'Students still see an older plan'); await w.page.click('#plan [data-tab=super]');
+  await su('publish'); await note('Published.'); await note('Students see the current seat plan');
+  const seen = await (await fetch('http://127.0.0.1:9000/plan.json?ns=demo-bdmo')).json(); assert.deepEqual(Object.keys(JSON.parse(seen.json)).sort(), ['event', 'rooms', 'times'], 'only the plan is public');
+  await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
+  await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
+  step('one button publishes to students, only for the superadmin, and works offline after');
+
+  // A second superadmin
+  await w.page.fill('[data-f=newname]', 'Nadia'); await w.page.fill('[data-f=newmail]', 'nadia@example.com'); await su('add'); await note('Nadia is a superadmin'); await has(w.page, '.people.plain', 'nadia@example.com');
+  const mails = (await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-bdmo/oobCodes')).json()).oobCodes, link = mails.filter((x) => x.email === 'nadia@example.com' && x.requestType === 'PASSWORD_RESET').at(-1); assert.ok(link);
+  await fetch(`${link.oobLink}&newPassword=nadia-password-1`);
+  const n = await device('nadia'); await n.page.goto(`${base}/admin.html`); await superIn(n.page, 'nadia@example.com', 'nadia-password-1'); await has(n.page, '#join', 'Superadmin: Nadia'); await n.page.click('[data-tab=super]');
+  await has(n.page, '#super', 'Only the first superadmin can add or remove'); assert.equal(await n.page.locator('[data-su=drop], [data-su=add]').count(), 0); await has(n.page, '.log', 'Boss'); assert.ok(await wide(n.page) <= 0, 'superadmin page scrolls sideways'); await n.shot('super-phone', { fullPage: true });
+  await n.page.click('[data-su=publish]'); await has(n.page, '#super .banner', 'Published.');
+  // Somebody registered this address before its owner: no power, and the site says so
+  await account('taken@example.com', 'thief password 1'); await w.page.fill('[data-f=newname]', 'Taken'); await w.page.fill('[data-f=newmail]', 'taken@example.com'); await su('add'); await note('may not have been made by its owner'); await w.page.locator('[data-f=newid]').waitFor();
+  const x = await device('thief'); await x.page.goto(`${base}/admin.html`); await superIn(x.page, 'taken@example.com', 'thief password 1'); await has(x.page, '#join .bad', 'not a superadmin yet'); await x.ctx.close();
+  await w.page.locator('li', { hasText: 'nadia@example.com' }).locator('[data-su=drop]').click(); await note('Nadia is not a superadmin any more');
+  await n.page.click('[data-su=publish]'); await has(n.page, '#super .banner, #join .bad, #alerts .banner', /refused|not a superadmin|sign-in ended/); await n.ctx.close();
+  step('the first superadmin adds and removes another, and a stolen address gives no power');
+
+  // People and codes
+  await w.page.locator('.plain li', { hasText: 'Rahim' }).first().locator('[data-su=remove]').click(); await note('Rahim is removed'); await has(a.page, '#alerts', 'removed this device');
+  await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#join .bad', 'removed this device');
+  await w.page.click('summary:has-text("1 removed")'); await su('allow'); await note('can enter the code again'); await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live');
+  await w.page.fill('[data-f=volunteer]', 'short'); await su('codes'); await note('at least 8'); await su('make'); const fresh = await field(w.page, 'Volunteer code').inputValue(), ctl = await field(w.page, 'Control room code').inputValue(); await su('codes'); await note('Codes changed');
+  await a.page.getByLabel('Primary Returned plus one').click(); await has(a.page, '#status', 'Not connected, 1 room not sent'); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');
+  await c.page.reload(); await joinAs(c.page, 'Control', ctl); await has(c.page, '#status', 'Live'); await has(w.page, '.log', 'Volunteer and Control room code changed'); assert.ok(!(await w.page.locator('.log').innerText()).includes(fresh), 'codes never enter the log');
+  // Hand the plan back, and sign out
+  await su('planopen'); await note('The control room can change'); await c.page.click('[data-tab=plan]'); await c.page.locator('[data-do=saveplan]').waitFor(); await w.page.click('[data-signout]'); await has(w.page, '#status', 'Not connected'); assert.equal(await w.page.locator('#tabs [data-tab=super]').isVisible(), false);
+  await w.ctx.close();
+  step('removing a person, letting them back, changing codes, handing the plan back, signing out');
 
   // No Firebase at all: files only
   const f = await device('files', { live: false }), g = await device('files-control', { live: false, width: 1280 });

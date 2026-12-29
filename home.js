@@ -1,4 +1,5 @@
-import { cleanSetup, day, esc } from './core.js';
+import { day, esc } from './core.js';
+import { getPlan } from './plan.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড', title: 'গণিত উৎসবে স্বাগতম', other: 'English', s1: 'পরীক্ষার্থী', s2: 'আমার রুম খুঁজি', s3: 'ক্যাটাগরি আর রোল নম্বর দাও', h2: 'আসন সহায়ক', h3: 'রোল লিখে পরীক্ষার্থীকে রুম দেখিয়ে দাও', v2: 'রুমের হিসাব', v3: 'রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব', c2: 'কন্ট্রোল রুম', c3: 'সব রুমের হিসাব ও আসন বিন্যাস', code: 'রুমের হিসাব ও কন্ট্রোল রুমের জন্য অ্যাক্সেস কোড লাগবে।' },
@@ -23,5 +24,6 @@ document.querySelector('#lang').addEventListener('click', () => {
   render();
 });
 render();
-fetch('data.json', { cache: 'no-cache' }).then((r) => r.json()).then((d) => { plan = cleanSetup(d); render(); }).catch(() => {});
+const take = (x) => { plan = x.plan; render(); };
+getPlan(take).then(take, () => {});
 navigator.serviceWorker?.register('sw.js').catch(() => {}); // also saves the seat finder for offline use

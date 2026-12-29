@@ -1,7 +1,26 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // The access codes live in private/codes. Only the Firebase console can see or change them.
+    // Superadmins sign in with an email and password. The list is admins/{user ID}, never an email
+    // address, because anyone can register an account with somebody else's address.
+    // The first one is added by hand in the Firebase console and has no addedBy field. Only that
+    // person can add or remove others, and nobody can remove them from the site.
+    // The sign-in type is checked first, so volunteers never cost an extra read.
+    function superadmin() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function firstSuperadmin() {
+      return superadmin() && !('addedBy' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data);
+    }
+    // portal/state holds the locks. Until a superadmin signs in for the first time it does not
+    // exist, and everything works with the two codes alone.
+    function state(key, otherwise) {
+      let p = /databases/$(database)/documents/portal/state;
+      return exists(p) ? get(p).data.get(key, otherwise) : otherwise;
+    }
+
+    // The access codes live in private/codes. Only a superadmin or the Firebase console can see or change them.
     function codes() {
       return get(/databases/$(database)/documents/private/codes).data;
     }
@@ -15,11 +34,38 @@ service cloud.firestore {
       let m = get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
       return m.role in roles && codeIsRight(m.role, m.code);
     }
-    function staff() { return request.auth != null && hasRole(['volunteer', 'control']); }
-    function control() { return request.auth != null && hasRole(['control']); }
+    function staff() { return request.auth != null && (superadmin() || hasRole(['volunteer', 'control'])); }
+    function control() { return request.auth != null && (superadmin() || hasRole(['control'])); }
 
+    match /admins/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
+      allow list: if superadmin();
+      allow create: if firstSuperadmin()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'addedBy', 'at'])
+        && request.resource.data.addedBy == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.email is string && request.resource.data.email.size() <= 200;
+      allow delete: if firstSuperadmin() && 'addedBy' in resource.data;
+    }
+
+    match /private/codes {
+      allow get: if superadmin();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(['volunteer', 'control'])
+        && request.resource.data.volunteer is string && request.resource.data.volunteer.size() >= 8 && request.resource.data.volunteer.size() <= 60
+        && request.resource.data.control is string && request.resource.data.control.size() >= 8 && request.resource.data.control.size() <= 60
+        && request.resource.data.volunteer != request.resource.data.control;
+    }
+
+    // A person who was removed stays out until a superadmin lets them back in.
     match /members/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
+      allow list: if superadmin();
+      allow update: if superadmin() && request.resource.data.role == 'removed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'at']);
+      allow delete: if superadmin() && resource.data.role == 'removed';
       allow create, update: if request.auth != null && request.auth.uid == uid
+        && (resource == null || resource.data.role != 'removed')
         && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'at'])
         && request.resource.data.name is string && request.resource.data.name.size() <= 60
         && codeIsRight(request.resource.data.role, request.resource.data.code);
@@ -27,16 +73,28 @@ service cloud.firestore {
 
     match /portal/current {
       allow get: if staff();
-      allow create, update: if control()
+      allow create, update: if (superadmin() || (control() && state('planLocked', false) == false))
         && request.resource.data.keys().hasOnly(['json', 'rev', 'at'])
         && request.resource.data.json is string && request.resource.data.json.size() < 400000
         && request.resource.data.rev is int
         && (resource == null || request.resource.data.rev > resource.data.rev);
     }
 
+    // planLocked: only superadmins may change the seat plan. frozen: the event whose counts are locked.
+    match /portal/state {
+      allow get: if staff();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(['planLocked', 'frozen', 'message', 'at', 'by'])
+        && request.resource.data.planLocked is bool
+        && request.resource.data.frozen is string && request.resource.data.frozen.size() <= 60
+        && request.resource.data.message is map
+        && request.resource.data.message.get('text', '') is string && request.resource.data.message.get('text', '').size() <= 300;
+    }
+
+    // While counts are locked nobody can write them, not even a superadmin. Reopen first.
     match /events/{eventId}/counts/{roomId} {
       allow read: if staff();
-      allow create, update: if staff()
+      allow create, update: if staff() && state('frozen', '') != eventId
         && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
         && request.resource.data.json is string && request.resource.data.json.size() < 200000;
     }
@@ -78,6 +136,20 @@ service cloud.firestore {
           && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled');
     }
 
-    // Everything else, including private/codes, is closed. Nothing can be deleted from the site.
+    // The activity log. Entries can be added but never changed or deleted, not even by a superadmin.
+    match /log/{id} {
+      allow read: if superadmin();
+      allow create: if staff()
+        && (request.resource.data.kind in ['counts', 'plan'] || superadmin())
+        && request.resource.data.keys().hasOnly(['kind', 'uid', 'name', 'event', 'room', 'text', 'at'])
+        && request.resource.data.kind is string && request.resource.data.kind.size() <= 20
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.event is string && request.resource.data.event.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 80
+        && request.resource.data.text is string && request.resource.data.text.size() <= 3000;
+    }
+
+    // Everything else is closed. Counts, plans and log entries can never be deleted from the site.
   }
 }

@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The access codes live in private/codes. Only the Firebase console can see or change them.
+    function codes() {
+      return get(/databases/$(database)/documents/private/codes).data;
+    }
+    function codeIsRight(role, code) {
+      return role in ['volunteer', 'control']
+        && code is string && code.size() >= 8
+        && code == codes()[role];
+    }
+    // Checked on every request, so changing a code signs everyone with the old one out.
+    function hasRole(roles) {
+      let m = get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
+      return m.role in roles && codeIsRight(m.role, m.code);
+    }
+    function staff() { return request.auth != null && hasRole(['volunteer', 'control']); }
+    function control() { return request.auth != null && hasRole(['control']); }
+
+    match /members/{uid} {
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && codeIsRight(request.resource.data.role, request.resource.data.code);
+    }
+
+    match /portal/current {
+      allow get: if staff();
+      allow create, update: if control()
+        && request.resource.data.keys().hasOnly(['json', 'rev', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 400000
+        && request.resource.data.rev is int
+        && (resource == null || request.resource.data.rev > resource.data.rev);
+    }
+
+    match /events/{eventId}/counts/{roomId} {
+      allow read: if staff();
+      allow create, update: if staff()
+        && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 200000;
+    }
+
+    // Who has which room open. Each phone writes only its own line, and only the control room reads them.
+    match /events/{eventId}/presence/{uid} {
+      allow read: if control();
+      allow create, update: if staff() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'room', 'state', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 60
+        && request.resource.data.state in ['here', 'away']
+        && request.resource.data.at == request.time;
+    }
+
+    // Help requests. A volunteer sees and can cancel only their own. The control room answers them.
+    match /events/{eventId}/help/{helpId} {
+      function onlyChanges(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys) && request.resource.data.stateAt == request.time;
+      }
+      allow get: if staff() && (resource == null || resource.data.uid == request.auth.uid || control());
+      allow list: if (staff() && resource.data.uid == request.auth.uid) || control();
+      allow create: if staff()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'room', 'roomName', 'kind', 'text', 'made', 'state', 'stateAt', 'by', 'replies'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 60
+        && request.resource.data.roomName is string && request.resource.data.roomName.size() <= 60
+        && request.resource.data.kind in ['questions', 'papers', 'people', 'teacher', 'medical', 'other']
+        && request.resource.data.text is string && request.resource.data.text.size() <= 300
+        && request.resource.data.made is number
+        && request.resource.data.state == 'open' && request.resource.data.by == '' && request.resource.data.replies.size() == 0
+        && request.resource.data.stateAt == request.time;
+      allow update: if (control() && onlyChanges(['state', 'stateAt', 'by', 'replies'])
+          && request.resource.data.state in ['seen', 'coming', 'resolved']
+          && request.resource.data.by is string && request.resource.data.by.size() <= 60
+          && request.resource.data.replies is list && request.resource.data.replies.size() <= 30)
+        || (staff() && resource.data.uid == request.auth.uid && onlyChanges(['state', 'stateAt'])
+          && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled');
+    }
+
+    // Everything else, including private/codes, is closed. Nothing can be deleted from the site.
+  }
+}

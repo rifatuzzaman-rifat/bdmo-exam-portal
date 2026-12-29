@@ -5,6 +5,8 @@
 export const firebaseConfig = {
   apiKey: 'AIzaSyADbR5iUNK6RmoPooeyiSC0nc-pxlMR1hI',
   authDomain: 'bdmo-management-5a161.firebaseapp.com',
+  // Used only for publishing the seat plan. It works once Realtime Database is created in Firebase.
+  databaseURL: 'https://bdmo-management-5a161-default-rtdb.firebaseio.com',
   projectId: 'bdmo-management-5a161',
   storageBucket: 'bdmo-management-5a161.firebasestorage.app',
   messagingSenderId: '679325752408',
