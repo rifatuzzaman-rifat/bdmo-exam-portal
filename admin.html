@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
 <title>BdMO control room</title>
 <meta name="theme-color" content="#006cce">
 <meta name="robots" content="noindex">
@@ -30,6 +30,7 @@
     <button role="tab" data-tab="check">Handover</button>
     <button role="tab" data-tab="plan">Rooms &amp; times</button>
     <button role="tab" data-tab="files">Print &amp; files</button>
+    <button role="tab" data-tab="super" hidden>Superadmin</button>
   </nav>
   <section id="live"></section>
   <section id="work" hidden>
@@ -42,6 +43,7 @@
   <section id="check" hidden></section>
   <section id="plan" hidden></section>
   <section id="files" hidden></section>
+  <section id="super" hidden></section>
 </main>
 <footer class="site no-print"><div class="foot">
   <div class="credit"><img src="logo-mark.png" alt="" width="41" height="60"><p><small>Created by</small><b>BdMO Academic Team</b><span>Bangladesh Mathematical Olympiad</span></p></div>

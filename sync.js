@@ -1,13 +1,13 @@
 // Keeps this device's copy, and syncs it with Firestore when it can.
 // Every change is written to the device first. A room is "unsent" while the
 // device holds anything the server's last known copy does not.
-import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp } from './core.js';
+import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp, cleanState, NO_STATE, countChanges, planChanges, logText, restoreEdits, publicPlan } from './core.js';
 import { firebaseConfig as realConfig } from './config.js';
+import { getPlan, liveUrl, testing } from './plan.js';
 
-const testing = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('bdmo.emulator');
 const config = testing ? { apiKey: 'demo', projectId: 'demo-bdmo', appId: 'demo' } : realConfig;
 
-const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.' };
+const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.', state: 'bdmo.state' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
 export function createStore({ page }) {
@@ -23,9 +23,20 @@ export function createStore({ page }) {
   let people = [], peopleState = 'off', stopPeople = null, clockGap = 0;
   let beatSent = '', beatBusy = false, beatOffUntil = 0, beatTimer = null, beats = [];
   let helpDocs = [], helpState = 'off', stopHelp = null, helpBusy = false, extrasRetry = 0;
+  // The superadmin's locks and message. Rules published before superadmins existed refuse this
+  // document, and then everything works with the two codes alone.
+  let locks = cleanState(load(K.state, null)), locksOn = 'unknown', stopLocks = null, locksRetry = 0; // unknown, on or rules
+  let stopMe = null, removed = false, serverSetup = null, planRefused = false;
+  let desk = null, stopDesk = []; // what only the superadmin page reads
+  const denied = (e) => /permission-denied|unauthenticated/.test(String(e?.code || ''));
+  const isFrozen = (e) => !!e && locks.frozen === e;
+  const canPlan = () => who().role === 'super' || (who().role === 'control' && !locks.planLocked);
   const listeners = new Set();
   const notify = () => listeners.forEach((f) => f());
-  const setStatus = (s, p = '') => { if (s !== status || p !== problem) { status = s; problem = p; notify(); } };
+  const setStatus = (s, p = '') => {
+    if (removed) { s = 'needcode'; p = 'The superadmin removed this device. Ask the superadmin to let you back in.'; }
+    if (s !== status || p !== problem) { status = s; problem = p; notify(); }
+  };
 
   const save = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); storageFailed = false; } catch { storageFailed = true; }
@@ -34,7 +45,7 @@ export function createStore({ page }) {
   const whoKey = page === 'control' ? 'bdmo.who.control' : K.who;
   const who = () => {
     const w = load(whoKey, {});
-    return w.role && w.role !== page ? { name: w.name } : w;
+    return w.role && w.role !== page && !(page === 'control' && w.role === 'super') ? { name: w.name } : w;
   };
   const eventId = () => setup?.event.id;
   const counts = (e = eventId()) => (countsCache[e] ||= load(K.counts + e, {}));
@@ -68,12 +79,11 @@ export function createStore({ page }) {
     if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); listenHelp(); beat(); }
   }
   async function loadSitePlan() {
-    const res = await fetch('data.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error('The seat plan could not be loaded.');
-    return cleanSetup(await res.json());
+    return (await getPlan()).plan;
   }
 
   async function saveSetup(next) {
+    if (who().role && !canPlan()) return;
     const base = setup?.rev || 0;
     const s = cleanSetup({ ...next, rev: base + 1, by: who().name || '', at: Date.now() });
     useSetup(s);
@@ -83,7 +93,8 @@ export function createStore({ page }) {
   }
   async function pushSetup(force = false) {
     const mark = load(K.unsentSetup, null);
-    if (!mark || !db || !uidNow || who().role !== 'control') return;
+    if (!mark || !db || !uidNow || !['control', 'super'].includes(who().role) || locksOn === 'unknown') return;
+    if (!canPlan()) return dropPlan();
     const ref = fb.doc(db, 'portal', 'current');
     const sending = JSON.stringify(setup);
     try {
@@ -94,6 +105,10 @@ export function createStore({ page }) {
         if (theirs && theirs.rev !== mark.base && !force) return { theirs: cleanSetup(JSON.parse(theirs.json)) };
         const mine = { ...JSON.parse(sending), rev: Math.max(theirs?.rev || 0, mark.base) + 1 };
         t.set(ref, { json: JSON.stringify(mine), rev: mine.rev, at: fb.serverTimestamp() });
+        if (locksOn === 'on') {
+          const old = theirs ? cleanSetup(JSON.parse(theirs.json)) : null, lines = planChanges(old, cleanSetup(mine));
+          if (lines.length) log(t, 'plan', logText(lines), { event: mine.event.id });
+        }
         return { ok: true, setup: mine };
       });
       if (result.theirs) { setupClash = result.theirs; notify(); return; }
@@ -101,7 +116,17 @@ export function createStore({ page }) {
       if (JSON.stringify(setup) === sending) { localStorage.removeItem(K.unsentSetup); useSetup(result.setup); }
       else { save(K.unsentSetup, { base: result.setup.rev }); setTimeout(pushSetup, 500); }
       notify();
-    } catch (e) { onError(e); }
+    } catch (e) {
+      if (denied(e) && await readLocks()) { if (!canPlan()) dropPlan(); return; }
+      onError(e);
+    }
+  }
+  // The seat plan was locked before this change was sent, so go back to the shared one.
+  function dropPlan() {
+    localStorage.removeItem(K.unsentSetup);
+    setupClash = null; planRefused = true;
+    if (serverSetup) useSetup(serverSetup);
+    notify();
   }
   function settleSetup(keepMine) {
     if (keepMine) return pushSetup(true);
@@ -114,7 +139,7 @@ export function createStore({ page }) {
   // ----- live connection -----
   function onError(e) {
     const code = String(e?.code || '');
-    if (code.includes('permission-denied') || code.includes('unauthenticated')) return setStatus('needcode', who().role ? 'The access code was changed or is not right. Enter the current code.' : '');
+    if (denied(e)) return setStatus('needcode', who().role === 'super' ? 'This account is not a superadmin any more, or the sign-in ended. Sign in again.' : who().role ? 'The access code was changed or is not right. Enter the current code.' : '');
     if (code.includes('resource-exhausted')) return setStatus('offline', 'The free daily limit was reached. Counts stay on this device. Use backup files.');
     setStatus('offline');
   }
@@ -135,18 +160,69 @@ export function createStore({ page }) {
         fb = mod;
       }
       await auth.authStateReady();
-      if (!auth.currentUser || !who().role) return setStatus('needcode');
+      if (!auth.currentUser || !who().role || auth.currentUser.isAnonymous === (who().role === 'super')) return setStatus('needcode');
       uidNow = auth.currentUser.uid;
       listen();
     } catch (e) { onError(e); }
   }
+  const refLocks = () => fb.doc(db, 'portal', 'state');
+  function takeLocks(x) {
+    const next = cleanState(x), changed = locksOn !== 'on' || JSON.stringify(next) !== JSON.stringify(locks), first = locksOn === 'unknown';
+    locksOn = 'on';
+    if (!changed) return;
+    locks = next;
+    save(K.state, locks);
+    if (!locks.planLocked) planRefused = false;
+    notify();
+    if (first) pushSetup();
+    pushSoon(first ? 0 : 1000);
+  }
+  function listenLocks() {
+    stopLocks?.();
+    stopLocks = fb.onSnapshot(refLocks(), { includeMetadataChanges: true }, (snap) => {
+      if (!snap.metadata.fromCache) takeLocks(snap.data());
+    }, (e) => {
+      stopLocks = null; locksRetry = Date.now() + 60000;
+      if (!denied(e)) return;
+      const first = locksOn === 'unknown';
+      locksOn = 'rules'; locks = cleanState(NO_STATE); save(K.state, locks);
+      notify();
+      if (first) { pushSetup(); pushSoon(0); }
+    });
+  }
+  // After a refusal: a server read that works means the code is right and something is locked.
+  async function readLocks() {
+    if (locksOn === 'rules') return false;
+    try { takeLocks((await fb.runTransaction(db, (t) => t.get(refLocks()))).data()); return true; } catch { return false; }
+  }
+  function log(t, kind, text, { event = eventId(), room = '' } = {}) {
+    t.set(fb.doc(fb.collection(db, 'log')), { kind, uid: uidNow, name: (who().name || 'Unknown').slice(0, 60), event, room: String(room).slice(0, 80), text: text.slice(0, 3000), at: fb.serverTimestamp() });
+  }
+  function listenMe() {
+    stopMe?.(); stopMe = null;
+    if (who().role === 'super') return;
+    stopMe = fb.onSnapshot(fb.doc(db, 'members', uidNow), (snap) => {
+      if (snap.metadata.hasPendingWrites) return; // our own try, not the answer yet
+      if (snap.data()?.role === 'removed') { removed = true; setStatus('needcode'); } else if (removed && !snap.metadata.fromCache) { removed = false; setStatus('needcode', 'You can come back in. Enter the code.'); }
+    }, () => { stopMe = null; });
+  }
+  function stopAll() {
+    for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopMe]) f?.();
+    stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopMe = null;
+    superWatch(false);
+    uidNow = null; helpDocs = []; people = []; locksOn = 'unknown';
+  }
   function listen() {
+    locksOn = 'unknown';
+    listenLocks();
+    listenMe();
     stopSetup?.();
     stopSetup = fb.onSnapshot(fb.doc(db, 'portal', 'current'), { includeMetadataChanges: true }, (snap) => {
       fresh(snap);
       if (snap.exists() && !snap.metadata.hasPendingWrites) {
         try {
           const s = cleanSetup(JSON.parse(snap.data().json));
+          serverSetup = s;
           if (!load(K.unsentSetup, null) && JSON.stringify(s) !== JSON.stringify(setup)) { useSetup(s); notify(); }
         } catch { /* keep the copy we have */ }
       }
@@ -273,20 +349,30 @@ export function createStore({ page }) {
 
   function pushSoon(ms = 1000) { clearTimeout(pushTimer); pushTimer = setTimeout(push, ms); }
   async function push() {
-    if (!db || !uidNow || status === 'needcode') return;
+    if (!db || !uidNow || status === 'needcode' || locksOn === 'unknown') return;
     if (pushing) { again = true; return; }
     pushing = true;
     try {
       for (const e of allEvents()) {
         for (const id of unsent(e)) {
+          if (isFrozen(e)) break; // kept on this device until the counts are reopened
           const ref = fb.doc(db, 'events', e, 'counts', id);
-          const merged = await fb.runTransaction(db, async (t) => {
+          const send = (withLog) => fb.runTransaction(db, async (t) => {
             const snap = await t.get(ref);
             const theirs = snap.exists() ? cleanJson(snap.data().json) : null;
             const m = mergeRoom(theirs, counts(e)[id]);
-            if (!theirs || packRoom(m) !== packRoom(theirs)) t.set(ref, { json: packRoom(m), by: who().name || '', at: fb.serverTimestamp() });
+            if (theirs && packRoom(m) === packRoom(theirs)) return m;
+            t.set(ref, { json: packRoom(m), by: who().name || '', at: fb.serverTimestamp() });
+            const lines = withLog ? countChanges(theirs, m, who().name) : [];
+            if (lines.length) log(t, 'counts', logText(lines), { event: e, room: roomLabel(id) });
             return m;
           });
+          let merged;
+          try { merged = await send(locksOn === 'on'); } catch (x) {
+            if (!denied(x) || !(await readLocks())) throw x;
+            if (isFrozen(e)) break;
+            merged = await send(false); // the log must never hold up a count
+          }
           putRemote(e, id, merged);
           putRoom(e, id, merged);
           setStatus('live');
@@ -297,6 +383,7 @@ export function createStore({ page }) {
     pushing = false;
     if (again) { again = false; pushSoon(); }
   }
+  const roomLabel = (id) => { const hand = id.endsWith('~in'), base = hand ? id.slice(0, -3) : id; return `${setup.rooms.find((r) => r.id === base)?.name || base}${hand ? ', handover' : ''}`; };
   const cleanJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   setInterval(() => {
@@ -306,10 +393,11 @@ export function createStore({ page }) {
     sendHelp();
     if (status !== 'needcode' && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); }
     if (status === 'needcode' || !navigator.onLine) return;
+    if (!stopLocks && Date.now() > locksRetry) listenLocks();
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
     if (load(K.unsentSetup, null) && !setupClash) pushSetup();
-    if (allEvents().some((e) => unsent(e).length)) push();
+    if (allEvents().some((e) => !isFrozen(e) && unsent(e).length)) push();
   }, 10000);
   addEventListener('online', () => { if (uidNow) { pushSoon(0); sendHelp(); } else connect(); });
   addEventListener('offline', () => { if (status === 'live') setStatus('offline'); });
@@ -322,9 +410,172 @@ export function createStore({ page }) {
     } else if (ev.key?.startsWith(K.remote)) { delete remoteCache[ev.key.slice(K.remote.length)]; notify(); }
     else if (ev.key === K.setup) { const s = load(K.setup, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
   });
-  addEventListener('beforeunload', (ev) => { if (config && status !== 'needcode' && unsent().length) ev.preventDefault(); });
+  addEventListener('beforeunload', (ev) => { if (config && status !== 'needcode' && !isFrozen(eventId()) && unsent().length) ev.preventDefault(); });
+
+  // ----- superadmin -----
+  const superReady = () => {
+    if (who().role !== 'super' || !uidNow) throw new Error('Sign in as superadmin first.');
+    if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');
+  };
+  const explain = (e) => (e?.code === undefined ? e : new Error(denied(e) ? 'Firebase refused this. Nothing was changed. Check that you are still a superadmin and that the newest rules are published.' : 'Could not reach Firebase. Check the internet and try again.'));
+  // Every superadmin action and its log entry are saved together, or not at all.
+  async function act(kind, text, fn, more) {
+    superReady();
+    try {
+      await fb.runTransaction(db, async (t) => { const said = await fn(t); log(t, kind, said || text, more); });
+    } catch (e) { throw explain(e); }
+  }
+  const setLocks = (change, kind, text) => act(kind, text, async (t) => {
+    const now = cleanState((await t.get(refLocks())).data());
+    t.set(refLocks(), { ...now, ...change, by: who().name || '', at: fb.serverTimestamp() });
+  }).then(readLocks);
+  function superWatch(on, size = 50) {
+    if (on && desk?.size === size) return;
+    for (const f of stopDesk) f();
+    stopDesk = [];
+    desk = on ? { members: [], admins: [], codes: null, log: null, ...desk, size } : null;
+    if (!on) return;
+    const all = (name, more) => (more ? fb.query(fb.collection(db, name), ...more) : fb.collection(db, name));
+    const put = (key, ref, read) => stopDesk.push(fb.onSnapshot(ref, (snap) => { if (desk) { desk[key] = read(snap); notify(); } }, () => {}));
+    const rows = (snap) => snap.docs.map((d) => { const x = d.data({ serverTimestamps: 'estimate' }); return { ...x, id: d.id, at: x.at?.toMillis?.() || 0 }; });
+    put('members', all('members'), rows);
+    put('admins', all('admins'), rows);
+    put('codes', fb.doc(db, 'private', 'codes'), (snap) => snap.data() || { volunteer: '', control: '' });
+    put('log', all('log', [fb.orderBy('at', 'desc'), fb.limit(size)]), rows);
+  }
+  const cleanEmail = (s) => s.trim().toLowerCase();
+  const signInProblem = (e) => {
+    const c = String(e?.code || '');
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login|missing-/.test(c)) return 'That email or password is not right.';
+    if (/operation-not-allowed|configuration-not-found/.test(c)) return 'Email and password sign-in is not turned on in Firebase yet.';
+    if (c.includes('too-many')) return 'Too many tries. Wait a few minutes, or use Forgot password.';
+    return 'Could not connect. Check the internet and try again.';
+  };
+  const superadmin = {
+    async signIn(email, password) {
+      if (!fb) await connect();
+      if (!fb) throw new Error('No internet. Superadmin sign-in needs it.');
+      try { await fb.signInWithEmailAndPassword(auth, cleanEmail(email), password); } catch (e) { throw new Error(signInProblem(e)); }
+      const id = auth.currentUser.uid;
+      const leave = async (message, more) => { await superadmin.signOut(); throw Object.assign(new Error(message), more); };
+      stopAll();
+      let mine;
+      try { mine = await fb.getDoc(fb.doc(db, 'admins', id)); } catch (e) { return leave(denied(e) ? 'The new security rules are not published in Firebase yet.' : 'Could not connect. Check the internet and try again.'); }
+      if (!mine.exists()) return leave('The password is right, but this account is not a superadmin yet.', { id });
+      removed = false;
+      save(whoKey, { name: String(mine.data().name || who().name || 'Superadmin').slice(0, 60), role: 'super' });
+      uidNow = id;
+      setStatus('connecting');
+      beatOffUntil = 0;
+      listen();
+      // From the first superadmin sign-in on, the seat plan belongs to superadmins.
+      await fb.runTransaction(db, async (t) => {
+        if ((await t.get(refLocks())).exists()) return;
+        t.set(refLocks(), { ...NO_STATE, planLocked: true, by: who().name, at: fb.serverTimestamp() });
+        log(t, 'locks', 'Superadmin set up. Only superadmins can change the seat plan.');
+      }).catch(() => {});
+    },
+    async signOut() {
+      stopAll();
+      save(whoKey, { name: who().name });
+      if (auth?.currentUser) await fb.signOut(auth).catch(() => {});
+      setStatus('needcode');
+      notify();
+    },
+    async forgot(email) {
+      if (!fb) await connect();
+      if (!fb) throw new Error('No internet.');
+      try { await fb.sendPasswordResetEmail(auth, cleanEmail(email)); } catch (e) { if (!String(e?.code).includes('user-not-found')) throw new Error(signInProblem(e)); }
+    },
+    get data() { return desk; },
+    get id() { return uidNow; },
+    get size() { return desk?.size; },
+    get first() { const me = desk?.admins.find((a) => a.id === uidNow); return !!me && !me.addedBy; },
+    watch: (on, size) => { if (on ? who().role === 'super' && db && uidNow : desk) superWatch(on, size); },
+    async freeze(on) {
+      await setLocks({ frozen: on ? eventId() : '' }, 'locks', on ? 'Counts locked' : 'Counts reopened');
+    },
+    lockPlan: (on) => setLocks({ planLocked: on }, 'locks', on ? 'Only superadmins can change the seat plan' : 'The control room can change the seat plan'),
+    tell: (text) => setLocks({ message: { id: uid(), text: text.trim().slice(0, 300), by: who().name || '', at: Date.now() } }, 'message', `Message to everyone: ${text.trim().slice(0, 300)}`),
+    untell: () => setLocks({ message: {} }, 'message', 'Message taken down'),
+    setCodes: (codes) => act('codes', '', async (t) => {
+      const ref = fb.doc(db, 'private', 'codes'), old = (await t.get(ref)).data() || {};
+      const changed = [['volunteer', 'Volunteer'], ['control', 'Control room']].filter(([k]) => old[k] !== codes[k]).map(([, n]) => n);
+      t.set(ref, codes);
+      return `${changed.join(' and ') || 'No'} code changed`; // never the codes themselves
+    }),
+    remove: (m) => act('people', `${m.name} removed (${m.role === 'control' ? 'control room' : 'volunteer'})`, (t) => { t.update(fb.doc(db, 'members', m.id), { role: 'removed', at: fb.serverTimestamp() }); }),
+    allow: (m) => act('people', `${m.name} can sign in again`, (t) => { t.delete(fb.doc(db, 'members', m.id)); }),
+    // Makes the account with a password nobody knows, then emails the person a link to choose their own.
+    async add(name, email, id = '') {
+      superReady();
+      let where = id;
+      if (!where) {
+        const app = fb.initializeApp(config, `new-${uid()}`), other = fb.getAuth(app);
+        if (testing) fb.connectAuthEmulator(other, 'http://127.0.0.1:9099', { disableWarnings: true });
+        try {
+          const secret = Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, '0')).join('');
+          where = (await fb.createUserWithEmailAndPassword(other, cleanEmail(email), `Aa1!${secret}`)).user.uid;
+        } catch (e) {
+          const c = String(e?.code || '');
+          if (c.includes('already-in-use')) throw Object.assign(new Error('This address already has an account, and it may not have been made by its owner. Ask them to open Superadmin sign-in, press Forgot password, choose a new password, sign in, and send you the ID they see. Then type that ID below.'), { needId: true });
+          if (c.includes('invalid-email')) throw new Error('That email address is not right.');
+          throw new Error(signInProblem(e));
+        } finally { await fb.signOut(other).catch(() => {}); fb.deleteApp(app).catch(() => {}); }
+      }
+      await act('people', `${name} added as superadmin`, (t) => { t.set(fb.doc(db, 'admins', where), { name, email: cleanEmail(email), addedBy: uidNow, at: fb.serverTimestamp() }); });
+      const canPublish = await putLive(`publishers/${where}`, true).then(() => true, () => false);
+      if (!id) await superadmin.forgot(email);
+      return { canPublish };
+    },
+    async drop(a) {
+      await act('people', `${a.name} is not a superadmin any more`, (t) => { t.delete(fb.doc(db, 'admins', a.id)); });
+      await putLive(`publishers/${a.id}`, null).catch(() => {});
+    },
+    async publish() {
+      superReady();
+      const plan = publicPlan(setup);
+      await putLive('plan', { json: JSON.stringify(plan), at: { '.sv': 'timestamp' } });
+      await act('publish', `Seat plan published to students, ${plan.rooms.length} rooms`, () => {}).catch(() => {});
+      return plan;
+    },
+    // Puts rooms, times and every number back to what the file says. Notes are only added.
+    async restore(text) {
+      superReady();
+      const b = readBundle(text);
+      if (isFrozen(b.setup.event.id)) throw new Error('Counts are locked. Reopen them first.');
+      const e = b.setup.event.id;
+      try {
+        const snap = await fb.getDocs(fb.collection(db, 'events', e, 'counts'));
+        if (snap.metadata.fromCache) throw new Error('Could not reach Firebase. Check the internet and try again.');
+        snap.docs.forEach((d) => takeRemote(e, d.id, d.data()));
+      } catch (x) { throw explain(x); }
+      const samePlan = JSON.stringify(publicPlan(b.setup)) === JSON.stringify(publicPlan(setup));
+      const edits = restoreEdits(counts(e), b.counts);
+      await act('restore', `Backup by ${b.by || 'unknown'} from ${new Date(b.at || 0).toLocaleString('en-GB')} opened: ${edits.length} ${edits.length === 1 ? 'number' : 'numbers'} changed${samePlan ? '' : ', rooms and times put back'}`, () => {}, { event: e });
+      if (!samePlan) await saveSetup(b.setup);
+      const by = `${who().name || 'Superadmin'} (backup)`.slice(0, 60), at = Date.now();
+      for (const [id, key, v] of edits) putRoom(e, id, { f: { [key]: setReg(counts(e)[id]?.f[key], v, by, at) }, n: {} });
+      for (const [id, r] of Object.entries(b.counts)) if (Object.keys(r.n).length) putRoom(e, id, { f: {}, n: r.n });
+      notify();
+      pushSoon(0);
+      return { changed: edits.length, plan: !samePlan };
+    },
+  };
+  async function putLive(path, value) {
+    const url = liveUrl(path, await auth.currentUser.getIdToken());
+    let res;
+    try { res = await fetch(url, { method: 'PUT', body: JSON.stringify(value) }); } catch { throw Object.assign(new Error('One-button publishing did not work. Either there is no internet, or Realtime Database is not created in Firebase yet.'), { setup: true }); }
+    if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'Firebase refused to publish. Paste the publishing rules below into Realtime Database.' : res.status === 404 ? 'Realtime Database is not created in Firebase yet.' : `Publishing failed (${res.status}). Try again.`), { setup: true });
+  }
 
   return {
+    superadmin,
+    get frozen() { return isFrozen(eventId()); },
+    get planLocked() { return !!who().role && !canPlan(); },
+    get planRefused() { return planRefused; },
+    get locks() { return locks; },
+    get message() { const m = locks.message; return m.text && Date.now() - m.at < 12 * 3600000 ? m : null; },
     configured: !!config,
     subscribe: (f) => listeners.add(f),
     get status() { return status; },
@@ -378,14 +629,17 @@ export function createStore({ page }) {
       if (!fb) await connect();
       if (!fb) throw new Error('No internet. You can work offline and enter the code later.');
       try {
+        if (auth.currentUser && !auth.currentUser.isAnonymous) { stopAll(); await fb.signOut(auth); }
         if (!auth.currentUser) await fb.signInAnonymously(auth);
         await fb.setDoc(fb.doc(db, 'members', auth.currentUser.uid), { name: who().name, role, code: code.trim(), at: fb.serverTimestamp() });
       } catch (e) {
         const c = String(e?.code || '');
+        if (c.includes('permission-denied') && removed) throw new Error('The superadmin removed this device. Ask the superadmin to let you back in.');
         if (c.includes('permission-denied')) throw new Error(`That code is not right. Check it with the control room.${role === 'volunteer' ? ' The control room code works only on the control room page.' : ''}`);
         if (c.includes('operation-not-allowed') || c.includes('admin-restricted') || c.includes('configuration-not-found')) throw new Error('Anonymous sign-in is not turned on in Firebase yet.');
         throw new Error('Could not connect. Check the internet and try again.');
       }
+      removed = false;
       save(whoKey, { ...who(), role });
       uidNow = auth.currentUser.uid;
       setStatus('connecting');
@@ -395,6 +649,7 @@ export function createStore({ page }) {
     watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); beat(); } },
     work(roomId) { if (inRoom !== roomId) { inRoom = roomId; beat(); } },
     setValue(roomId, key, v, seenIds) {
+      if (isFrozen(eventId())) return;
       const room = this.room(roomId);
       putRoom(eventId(), roomId, { f: { [key]: setReg(room.f[key], v, who().name || 'Unknown', Date.now(), seenIds) }, n: {} });
       notify();
@@ -402,7 +657,7 @@ export function createStore({ page }) {
     },
     addNote(roomId, text) {
       const t = text.trim().slice(0, 500);
-      if (!t) return;
+      if (!t || isFrozen(eventId())) return;
       putRoom(eventId(), roomId, { f: {}, n: { [uid()]: { by: who().name || 'Unknown', at: Date.now(), t } } });
       notify();
       pushSoon();
@@ -412,11 +667,12 @@ export function createStore({ page }) {
     importText(text) {
       const b = readBundle(text);
       const otherEvent = b.setup.event.id !== eventId();
+      if (isFrozen(b.setup.event.id)) throw new Error('Counts are locked. Nothing was imported.');
       if (otherEvent) {
         // Volunteers receive the baseline this way. The control room must not lose its own event.
         if (page === 'control' && setup.rev > 0) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
         useSetup(b.setup);
-      } else if (b.setup.rev > setup.rev && !load(K.unsentSetup, null)) useSetup(b.setup);
+      } else if (b.setup.rev > setup.rev && !load(K.unsentSetup, null) && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
       const before = countConflicts();
       let changed = 0;
       for (const [id, r] of Object.entries(b.counts)) {

@@ -1,6 +1,7 @@
 // For volunteers who guide students to their rooms. The clock and the plan's exam times
 // choose the categories, so most of the time the volunteer only types a roll number.
-import { CATS, CAT_NAME, CAT_NAME_BN, catMark, cleanSetup, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
+import { CATS, CAT_NAME, CAT_NAME_BN, catMark, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
+import { getPlan } from './plan.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড', home: 'প্রথম পাতা',
@@ -109,13 +110,10 @@ $('#now').addEventListener('click', (e) => {
 });
 $('#lang').addEventListener('click', () => { lang = lang === 'bn' ? 'en' : 'bn'; store('bdmo.lang', lang); draw(); });
 
+const take = (x) => { ({ plan, stale } = x); failed = false; };
 async function load() {
   try {
-    const res = await fetch('data.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error(res.status);
-    stale = res.headers.get('x-saved-copy') === '1';
-    plan = cleanSetup(await res.json());
-    failed = false;
+    take(await getPlan((x) => { take(x); draw(); }));
   } catch { failed = true; }
   if (plan && failed) stale = true;
   draw();

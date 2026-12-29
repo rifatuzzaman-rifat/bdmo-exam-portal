@@ -130,6 +130,30 @@ test('files survive a round trip', () => {
   const setup = c.cleanSetup({ event: { id: 'e' }, ...plan }), counts = { 's-401': put(null, 'P.sent', 3) };
   assert.deepEqual(c.readBundle(c.makeBundle(setup, counts, 'A')).counts, counts);
 });
+test('activity log lines carry old and new values', () => {
+  const put = (r, k, v, by, at) => ({ f: { ...r?.f, [k]: c.setReg(r?.f?.[k], v, by, at) }, n: r?.n || {} });
+  const a = put(null, 'P.present', 36, 'Rahim', 1), b = put(a, 'P.present', 35, 'Rahim', 2);
+  assert.deepEqual(c.countChanges(null, a, 'Rahim'), ['Primary Present: blank → 36']);
+  assert.deepEqual(c.countChanges(a, b, 'Control'), ['Primary Present: 36 → 35 (Rahim)']);
+  assert.deepEqual(c.countChanges(b, b, 'x'), []);
+  const both = c.mergeRoom(b, put(a, 'P.present', 40, 'Karim', 3));
+  assert.match(c.countChanges(b, both, 'x')[0], /two different numbers, .*35 \(Rahim\).*/);
+  assert.match(c.countChanges(both, put(both, 'P.present', 40, 'C', 4), 'C')[0], /35 or 40 settled as 40|40 or 35 settled as 40/);
+  assert.deepEqual(c.countChanges(a, { ...a, n: { x1: { by: 'Rahim', at: 1, t: 'torn' } } }, 'Rahim'), ['Note: torn']);
+  const plan = c.cleanSetup(JSON.parse(readFileSync(new URL('../data.json', import.meta.url)))), next = structuredClone(plan);
+  assert.deepEqual(c.planChanges(plan, next), []);
+  next.rooms[0].cats[Object.keys(next.rooms[0].cats)[0]].seats = 7; const gone = next.rooms.pop(); next.times.P = { start: '09:00' }; next.event.id = 'new';
+  const lines = c.planChanges(plan, next);
+  assert.ok(lines.some((l) => /seats: .* → 7$/.test(l)) && lines.includes(`Room ${gone.name} removed`) && lines.some((l) => /^Primary time: .* → 09:00$/.test(l)) && /from zero/.test(lines[0]));
+  const long = c.logText(Array.from({ length: 900 }, (_, i) => `line number ${i}`)); assert.ok(long.length < 3000); assert.match(long, /and \d+ more changes$/);
+});
+test('a backup puts every number back, and the edits win over what is there', () => {
+  const set = (v, id = 'a') => ({ f: { 'P.sent': c.setReg(null, v, 'x', 1) }, n: {}, id });
+  const now = { r1: set(5), r2: set(9), r3: set(3) }, old = { r1: set(5), r2: set(8), r4: set(1) };
+  assert.deepEqual(c.restoreEdits(now, old).sort(), [['r2', 'P.sent', 8], ['r3', 'P.sent', null], ['r4', 'P.sent', 1]]);
+  assert.match(c.newCode('vol'), /^vol-[a-z2-9]{4}-[a-z2-9]{4}$/);
+  assert.ok(JSON.parse(c.publishRules('abc')).rules.plan['.read']);
+});
 test('published seat file is valid and sw.js is stamped', () => {
   const d = JSON.parse(readFileSync(new URL('../data.json', import.meta.url)));
   assert.deepEqual(c.checkPlan(c.cleanSetup(d).rooms), []);

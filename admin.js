@@ -1,8 +1,9 @@
 import { createStore } from './sync.js';
 import { checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
-import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
+import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { checkIn } from './check-in.js';
+import { superDesk } from './super.js';
 import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
@@ -15,6 +16,7 @@ const work = roomEditor($('#workroom'), store, { control: true });
 const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawCheck = checkIn($('#check'), store);
+const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; } });
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
@@ -87,6 +89,7 @@ function drawLive() {
     </tbody></table></div>
     <div class="card"><h2>Fill in papers sent</h2><p class="quiet">For every category where Sent is still empty, set it to the number of seats plus spare papers.</p>
       <div class="row"><label class="inline">Spare papers <input inputmode="numeric" maxlength="2" value="${esc(extra)}" data-extra data-keep="extra"></label><button data-do="fill">Fill empty Sent boxes</button></div>${fillNote ? `<p class="banner">${esc(fillNote)}</p>` : ''}</div>`);
+  freeze($('#live'), store.frozen, '[data-pick], [data-do=fill]');
 }
 
 // ----- rooms and times -----
@@ -96,14 +99,17 @@ const freshDraft = () => {
 };
 let dirty = false;
 function drawPlan() {
+  const locked = store.planLocked, boss = store.who.role === 'super';
+  if (locked) dirty = false;
   if (!draft || (!dirty && draft.rev0 !== store.setup.rev) || (!dirty && draft.event.id !== store.setup.event.id)) draft = freshDraft();
   const e = draft.event, clash = store.setupClash;
   const input = (label, path, value, type = 'text') => `<label>${label}<input type="${type}" data-path="${path}" data-keep="${path}" value="${esc(value)}"></label>`;
   const outdated = sitePlan && JSON.stringify(sitePlan) !== JSON.stringify(publicPlan(store.setup));
   paint($('#plan'), `
+    ${locked ? `<p class="banner warn"><b>Only the superadmin can change the seat plan.</b> You can read it here.${store.planRefused ? ' A change saved on this device was not sent, and the shared plan is back.' : ''}</p>` : ''}
     ${clash ? `<div class="banner bad"><p>Someone else saved a different plan online (${esc(clash.by || 'unknown')}, ${stamp(clash.at)}).</p><div class="row"><button data-do="theirs">Use the online plan</button><button data-do="mine">Replace it with mine</button></div></div>` : ''}
     ${store.setupUnsent && !clash ? '<p class="banner warn">This plan has not been sent to volunteers yet. It will send when you are connected.</p>' : ''}
-    ${outdated ? '<div class="banner warn"><p><b>Students still see an older plan.</b> Save the student file, then replace data.json with it on GitHub.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>' : ''}
+    ${outdated ? '<div class="banner warn"><p><b>Students still see an older plan.</b> ' + (boss ? 'Open the Superadmin tab and press Publish.</p><div class="row"><button data-tab="super">Open Superadmin</button></div></div>' : 'Ask the superadmin to publish it. Without a superadmin, save the student file, then replace data.json with it on GitHub.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>') : ''}
     <div class="card"><h2>Event</h2><div class="grid">
       ${input('Name', 'event.name', e.name)}${input('Name in Bangla', 'event.nameBn', e.nameBn)}${input('Venue', 'event.venue', e.venue)}${input('Venue in Bangla', 'event.venueBn', e.venueBn)}${input('Date', 'event.date', e.date, 'date')}</div>
     <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
@@ -120,9 +126,10 @@ function drawPlan() {
           <td>${used ? '' : `<button class="link" data-del="${i}">Remove</button>`}</td></tr>`;
       }).join('')}</tbody></table></div><button data-do="addroom">Add a room</button></div>
     ${planMessage ? `<div class="banner ${planMessage.ok ? 'good' : 'bad'}">${planMessage.lines.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
-    <div class="row savebar"><button class="primary" data-do="saveplan">Save plan${store.configured ? ' and send to volunteers' : ''}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
+    ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan">Save plan${store.configured ? ' and send to volunteers' : ''}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
     <div class="card"><h2>Start fresh counts</h2><p>Use this after a rehearsal or for the next regional. It keeps the rooms above, saves a backup file of the current counts, and starts everyone from zero.</p>
-      <button data-do="fresh">Start fresh</button></div>`);
+      <button data-do="fresh">Start fresh</button></div>`}`);
+  if (locked) freeze($('#plan'), true, 'input, button:not([data-do=datajson], [data-do=csvsample])');
 }
 
 const catLocked = (id, c) => catHasNumbers(store.room(id), c) || catChecked(store.room(checkId(id)), c);
@@ -184,21 +191,24 @@ function drawFiles() {
     <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled.</p>
       <div class="row"><button data-do="share">Send file</button><button data-do="save">Save file</button><label class="button">Open files<input type="file" multiple data-import hidden></label></div>
       ${results.map((r) => `<p class="banner ${r.ok ? '' : 'bad'}">${esc(r.text)}</p>`).join('')}</div>
-    <div class="card"><h2>Student page</h2><p class="quiet">Students read the seat plan from data.json, which holds rooms, rolls and times only.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>`);
+    <div class="card"><h2>Student page</h2><p class="quiet">This file holds rooms, rolls and times only. Students see it from GitHub if the published plan cannot be reached, or if it is newer.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>`);
 }
 
 const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
   drawStatus(store); drawJoin();
-  const named = !!store.who.name;
+  const named = !!store.who.name, boss = store.who.role === 'super';
+  if (!boss && tab === 'super') tab = 'live';
+  $('#tabs [data-tab=super]').hidden = !boss;
+  if (tab !== 'super' || !boss) desk.stop();
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
-  for (const k of ['live', 'work', 'check', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
+  for (const k of ['live', 'work', 'check', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
   if (!named) { $('#help').hidden = true; return; }
   drawHelp();
   store.work(myRoom());
-  ({ live: drawLive, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles })[tab]();
+  ({ live: drawLive, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
   if (dialog.open) editor.draw();
 });
 
@@ -214,7 +224,7 @@ const actions = {
     }
     fillNote = `${filled} filled.${skipped ? ` ${skipped} skipped because their seats are not set. Add seats under Rooms & times, or type Sent in the room.` : ''}`;
   },
-  datajson: () => download('data.json', `${JSON.stringify(publicPlan(store.setup), null, 1)}\n`, 'application/json'),
+  datajson: () => download('data.json', `${JSON.stringify({ at: Date.now(), ...publicPlan(store.setup) }, null, 1)}\n`, 'application/json'),
   csvsample: () => download('bdmo-seat-plan-example.csv', '\uFEFFRoom,Location,Category,From,To,Seats\r\nS 401,4th Floor,Primary,114462,539856,40\r\nS 401,,Secondary,101247,310450,35\r\nS 203,2nd Floor,Junior,102667,313060,45\r\n', 'text/csv'),
   addroom() { draft.rooms.push({ id: '', name: '', where: '', whereBn: '', text: Object.fromEntries(CATS.map((c) => [c, ''])), seats: Object.fromEntries(CATS.map((c) => [c, ''])) }); dirty = true; },
   undo() { dirty = false; draft = freshDraft(); planMessage = null; },
@@ -241,7 +251,7 @@ const actions = {
 
 document.querySelector('main').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b || b.closest('#workroom, #askhelp')) return; // these handle their own buttons
+  if (!b || b.closest('#workroom, #askhelp, #super, #join')) return; // these handle their own buttons
   const d = b.dataset;
   if (d.tab) { tab = d.tab; results = []; planMessage = null; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }

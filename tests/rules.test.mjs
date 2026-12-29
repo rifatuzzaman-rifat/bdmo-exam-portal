@@ -25,7 +25,7 @@ test('access rules', async () => {
   for (const u of ['v', 'c']) {
     await assertFails(getDoc(doc(as(u), 'private/codes')));
     await assertFails(setDoc(doc(as(u), 'private/codes'), { volunteer: 'hacked-code' }));
-    await assertFails(getDoc(doc(as(u), 'members/v')));
+    await assertFails(getDoc(doc(as(u), 'members', u === 'v' ? 'c' : 'v')));
     await assertSucceeds(setDoc(doc(as(u), 'events/e/counts/r'), room));
     await assertSucceeds(getDocs(collection(as(u), 'events/e/counts')));
     await assertFails(deleteDoc(doc(as(u), 'events/e/counts/r')));
@@ -78,4 +78,84 @@ test('changing a code shuts out people with the old one', async () => {
 test('codes shorter than 8 characters never work', async () => {
   await codes({ volunteer: 'short', control: C });
   await assertFails(join('z', 'volunteer', 'short'));
+});
+
+// ----- superadmin -----
+const by = (u) => env.authenticatedContext(u, { firebase: { sign_in_provider: 'password' }, email: `${u}@example.com` }).firestore();
+const put = (path, v) => env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), path), v));
+const now = () => ({ at: serverTimestamp() });
+const state = (x = {}) => ({ planLocked: true, frozen: '', message: {}, by: 's', ...now(), ...x });
+const entry = (uid, x = {}) => ({ kind: 'counts', uid, name: uid, event: 'e', room: 'r', text: 't', ...now(), ...x });
+test('an account alone gives nothing: superadmins go by user ID, not by email', async () => {
+  await codes({ volunteer: V, control: C });
+  await assertSucceeds(join('v', 'volunteer', V)); await assertSucceeds(join('c', 'control', C));
+  // Somebody registers the superadmin's address first. The address is right but the user ID is not.
+  await put('admins/first', { name: 'First' });
+  const fake = env.authenticatedContext('fake', { firebase: { sign_in_provider: 'password' }, email: 'first@example.com', email_verified: false }).firestore();
+  await assertFails(getDoc(doc(fake, 'private/codes')));
+  await assertFails(getDoc(doc(fake, 'portal/current')));
+  await assertFails(setDoc(doc(fake, 'admins/fake'), { name: 'x', email: 'first@example.com', addedBy: 'fake', ...now() }));
+  await assertFails(setDoc(doc(fake, 'portal/state'), state()));
+  // The right ID with a sign-in that is not a password does not count either.
+  await assertFails(getDoc(doc(as('first'), 'private/codes')));
+  for (const u of ['v', 'c']) for (const p of ['portal/state', 'admins/v', 'admins/c', 'private/codes']) await assertFails(setDoc(doc(as(u), p), p === 'portal/state' ? state() : { volunteer: 'aaaaaaaa', control: 'bbbbbbbb' }));
+  await assertFails(getDocs(collection(as('c'), 'admins'))); await assertFails(getDocs(collection(as('c'), 'members')));
+});
+test('only the first superadmin adds and removes others', async () => {
+  const add = (u, id, x = {}) => setDoc(doc(by(u), 'admins', id), { name: id, email: `${id}@example.com`, addedBy: u, ...now(), ...x });
+  await assertFails(add('first', 'second', { addedBy: 'someone' }));
+  await assertSucceeds(add('first', 'second'));
+  await assertSucceeds(getDocs(collection(by('second'), 'admins')));
+  await assertFails(add('second', 'third'));
+  await assertFails(deleteDoc(doc(by('second'), 'admins/first'))); await assertFails(deleteDoc(doc(by('second'), 'admins/second')));
+  await assertFails(deleteDoc(doc(by('first'), 'admins/first')));
+  await assertFails(updateDoc(doc(by('second'), 'admins/second'), { name: 'x' }));
+  await assertSucceeds(getDoc(doc(by('second'), 'private/codes')));
+  await assertSucceeds(deleteDoc(doc(by('first'), 'admins/second')));
+  await assertFails(getDoc(doc(by('second'), 'private/codes')));
+});
+test('codes', async () => {
+  const set = (v, u = 'first') => setDoc(doc(by(u), 'private/codes'), v);
+  await assertFails(set({ volunteer: 'short', control: C })); await assertFails(set({ volunteer: C, control: C })); await assertFails(set({ volunteer: V }));
+  await assertSucceeds(set({ volunteer: V, control: C }));
+});
+test('seat plan lock', async () => {
+  let rev = 10;
+  const save = (db) => setDoc(doc(db, 'portal/current'), { json: '{}', rev: ++rev, ...now() });
+  await assertSucceeds(save(as('c'))); // no portal/state yet
+  await assertSucceeds(setDoc(doc(by('first'), 'portal/state'), state()));
+  await assertFails(save(as('c'))); await assertFails(save(as('v'))); await assertSucceeds(save(by('first')));
+  await assertSucceeds(getDoc(doc(as('v'), 'portal/state'))); await assertFails(getDoc(doc(as('stranger'), 'portal/state')));
+  await assertSucceeds(setDoc(doc(by('first'), 'portal/state'), state({ planLocked: false })));
+  await assertSucceeds(save(as('c')));
+  await assertFails(setDoc(doc(by('first'), 'portal/state'), state({ message: { text: 'x'.repeat(301) } })));
+});
+test('locked counts', async () => {
+  const count = (db, e = 'e') => setDoc(doc(db, `events/${e}/counts/r`), room);
+  await assertSucceeds(count(as('v')));
+  await assertSucceeds(setDoc(doc(by('first'), 'portal/state'), state({ frozen: 'e' })));
+  for (const db of [as('v'), as('c'), by('first')]) { await assertFails(count(db)); await assertSucceeds(getDoc(doc(db, 'events/e/counts/r'))); }
+  await assertSucceeds(count(as('v'), 'other'));
+  await assertSucceeds(setDoc(doc(by('first'), 'portal/state'), state()));
+  await assertSucceeds(count(as('v'))); await assertSucceeds(count(by('first')));
+});
+test('removing a person', async () => {
+  const member = (db) => doc(db, 'members/v');
+  await assertFails(updateDoc(member(as('c')), { role: 'removed' }));
+  await assertFails(updateDoc(member(by('first')), { role: 'control' })); await assertFails(updateDoc(member(by('first')), { role: 'removed', code: C }));
+  await assertFails(deleteDoc(member(by('first'))));
+  await assertSucceeds(updateDoc(member(by('first')), { role: 'removed', ...now() }));
+  await assertFails(getDoc(doc(as('v'), 'portal/current'))); await assertFails(setDoc(doc(as('v'), 'events/e/counts/r'), room));
+  await assertFails(join('v', 'volunteer', V)); await assertSucceeds(getDoc(member(as('v'))));
+  await assertFails(deleteDoc(member(as('v'))));
+  await assertSucceeds(deleteDoc(member(by('first')))); await assertSucceeds(join('v', 'volunteer', V));
+});
+test('the log cannot be read by others, forged or changed', async () => {
+  const log = (db, id, v) => setDoc(doc(db, 'log', id), v);
+  await assertSucceeds(log(as('v'), 'l1', entry('v'))); await assertSucceeds(log(by('first'), 'l2', entry('first', { kind: 'codes' })));
+  await assertFails(log(as('v'), 'l3', entry('c'))); await assertFails(log(as('v'), 'l3', entry('v', { kind: 'codes' })));
+  await assertFails(log(as('v'), 'l3', entry('v', { at: new Date(2030, 1) }))); await assertFails(log(as('v'), 'l3', entry('v', { text: 'x'.repeat(3001) })));
+  await assertFails(log(as('stranger'), 'l3', entry('stranger')));
+  await assertFails(getDocs(collection(as('c'), 'log'))); await assertSucceeds(getDocs(collection(by('first'), 'log')));
+  for (const db of [as('v'), by('first')]) { await assertFails(updateDoc(doc(db, 'log/l1'), { text: 'x' })); await assertFails(deleteDoc(doc(db, 'log/l1'))); }
 });

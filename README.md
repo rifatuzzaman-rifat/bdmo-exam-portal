@@ -48,6 +48,21 @@ Each code needs at least 8 characters. Use something hard to guess. Changing a c
 In the GitHub repository: **Settings > Pages > Deploy from a branch > main > / (root) > Save**.
 The address is `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`.
 
+### 5. Superadmin (optional, one time)
+Until this is done, everything works with the two codes alone.
+1. **Authentication > Sign-in method**: turn on **Email/Password**. Leave Anonymous on.
+2. **Authentication > Users > Add user**: your email and a strong password you use nowhere else. Copy the **User UID** from the list.
+3. **Firestore > Rules**: paste [`firestore.rules`](firestore.rules) and press **Publish**.
+4. **Firestore > Data > Start collection**: Collection ID `admins`, Document ID is the User UID, one field `name` (string) with your name. Never write emails or user IDs in this public repository.
+5. Open `admin.html`, press **Superadmin sign-in**.
+6. For one-button publishing: **Realtime Database > Create Database**, location **United States**, **locked mode**. Then on the website, **Superadmin > Set up publishing** shows the rules to paste under **Realtime Database > Rules**.
+
+The first superadmin adds others on the page. Only the first can add or remove them.
+
+What it does: change codes, remove people, lock the seat plan, lock and reopen counts, message everyone, publish the plan, open an earlier backup, and read the activity log.
+
+If a superadmin cannot sign in on the day: volunteers and the control room are not affected. To undo a lock by hand, open `portal/state` in Firestore and set `planLocked` to false or `frozen` to an empty string.
+
 ## Before each exam
 
 1. Open `admin.html` and enter your name and the control room code.
@@ -56,7 +71,7 @@ The address is `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`.
    - CSV with `Room, Category, Roll` and one student on each line, or
    - the JSON format used in March 2026 (see `tests/plan-2026.json`).
 3. Press **Save plan**.
-4. Press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
+4. **Superadmin > Publish seat plan to students**. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
 6. Ask everyone to open their page once on good internet, until it says it is ready to work offline.
 7. Print the blank room sheets as a paper backup.
