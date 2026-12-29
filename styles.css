@@ -6,7 +6,7 @@
   font: 17px/1.5 "Anek Bangla", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", "Nirmala UI", "Bangla Sangam MN", sans-serif; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--ground); color: var(--ink); }
+body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--ink); }
 main { max-width: 680px; margin: 0 auto; padding: 20px 16px; display: grid; gap: 18px; }
 .wide main { max-width: 1240px; }
 main > *, .card > * { min-width: 0; }
@@ -17,8 +17,16 @@ h1 { font-size: 2.3rem; line-height: 1.1; font-weight: 750; } h2 { font-size: 1.
 small { color: var(--soft); font-size: .85rem; font-weight: 400; }
 .quiet { color: var(--soft); font-size: .94rem; }
 a { color: var(--blue); }
-footer { max-width: 680px; margin: 0 auto; padding: 8px 16px 36px; color: var(--soft); font-size: .94rem; display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.wide footer { max-width: 1240px; }
+/* The odd "top" keeps the footer at the bottom of the screen on short pages. */
+footer { position: sticky; top: 100vh; background: var(--deep); color: #dbe9f8; font-size: .94rem; }
+main { margin-bottom: 28px; }
+.foot { max-width: 680px; margin: 0 auto; padding: 24px 16px 30px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; }
+.wide .foot { max-width: 1240px; }
+.foot > nav, .foot > p:not(.web) { flex-basis: 100%; } .foot > p:empty { display: none; }
+.foot nav { display: flex; flex-wrap: wrap; gap: 4px 20px; border-top: 1px solid #35608f; padding-top: 10px; } .foot nav a { font-weight: 600; padding: 6px 0; }
+footer a { color: #fff; }
+.credit { display: flex; align-items: center; gap: 14px; } .credit img { display: block; border-radius: 3px; }
+.credit p > * { display: block; line-height: 1.35; } .credit small { color: inherit; } .credit b { color: #fff; font-size: 1.35rem; line-height: 1.2; }
 
 /* Shape says which category. Colour says which session, as on the official 2027 poster:
    purple for Primary and Secondary, red for Junior and Higher Secondary. */
@@ -94,7 +102,7 @@ body:not(.wide) .bar { padding-inline: max(16px, calc(50vw - 324px)); }
 .ticket dl::before, .ticket dl::after { content: ""; position: absolute; top: -14px; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); left: -13px; } .ticket dl::after { left: auto; right: -13px; }
 dt { color: var(--soft); font-size: .95rem; } dd { font-weight: 650; font-size: 1.12rem; line-height: 1.35; }
 .ticket .check { background: var(--ground); padding: 14px 20px; font-size: .98rem; }
-.student #offline, .student footer { color: #eef6ff; } .student footer a { color: #fff; }
+.student #offline { color: #eef6ff; }
 
 /* landing page */
 .doors { display: grid; gap: 12px; margin-top: -20px; position: relative; }
@@ -182,14 +190,13 @@ select { font: inherit; color: inherit; border: 1.5px solid var(--line); border-
 .people li::before { content: ""; position: absolute; left: 2px; top: 19px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #8c9bb0; } .people .on::before { background: #0a9a6c; border-color: #0a9a6c; }
 .people b { overflow-wrap: anywhere; } .people li > span { text-align: right; } .people small { grid-column: 1 / -1; } .people .on small { color: var(--good); font-weight: 600; } .people .link { min-height: 32px; padding: 2px; }
 
-.site { flex-direction: column; gap: 8px; } .site nav { display: flex; flex-wrap: wrap; gap: 4px 20px; } .site nav a { font-weight: 600; padding: 6px 0; }
 noscript .banner { margin: 16px; }
 
 /* print */
 #print { display: none; }
 @media print {
   @page { size: A4; margin: 14mm; }
-  body { background: #fff; color: #000; font-size: 10.5pt; }
+  body { background: #fff; color: #000; min-height: 0; font-size: 10.5pt; }
   .no-print, dialog { display: none !important; }
   #print { display: block; }
   #print article { break-after: page; } #print article:last-child { break-after: auto; }
@@ -208,8 +215,8 @@ noscript .banner { margin: 16px; }
 @media (min-width: 900px) {
   .student { display: grid; grid-template: auto 1fr auto / minmax(0, 1fr) minmax(0, 1fr); min-height: 100vh; column-gap: 48px; padding: 0 max(32px, calc(50vw - 600px)); }
   .student > header { display: contents; } .student .bar { grid-column: 1 / -1; margin-inline: calc(-1 * max(32px, calc(50vw - 600px))); padding: 10px max(32px, calc(50vw - 600px)) !important; }
-  .student .hero { grid-row: 2 / span 2; grid-column: 1; max-width: none; margin: 0; padding: 28px 0 0; align-content: start; } .student .hero h1 { font-size: 3.4rem; margin-top: 20px; }
+  .student .hero { grid-row: 2; grid-column: 1; max-width: none; margin: 0; padding: 28px 0 0; align-content: start; } .student .hero h1 { font-size: 3.4rem; margin-top: 20px; }
   .school { width: 100%; height: auto; margin: 12px 0 0; border-radius: 20px; }
   .doors { margin-top: 0; }
-  .student main { grid-column: 2; width: 100%; padding: 36px 0 16px; align-content: start; } .student #find { margin-top: 0; padding: 26px; } .student footer { grid-column: 2; margin: 0; padding-inline: 0; }
+  .student main { grid-column: 2; width: 100%; padding: 36px 0 16px; align-content: start; } .student #find { margin-top: 0; padding: 26px; } .student footer { grid-column: 1 / -1; position: static; margin: 28px calc(-1 * max(32px, calc(50vw - 600px))) 0; } .student .foot { max-width: 1232px; }
 }
