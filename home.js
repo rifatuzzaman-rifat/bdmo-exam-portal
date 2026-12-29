@@ -1,8 +1,8 @@
 import { cleanSetup, day, esc } from './core.js';
 
 const T = {
-  bn: { title: 'গণিত উৎসবে স্বাগতম', other: 'English', s1: 'পরীক্ষার্থী', s2: 'আমার রুম খুঁজি', s3: 'ক্যাটাগরি আর রোল নম্বর দাও', v2: 'স্বেচ্ছাসেবক', v3: 'রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব', c2: 'কন্ট্রোল রুম', c3: 'সব রুমের হিসাব ও আসন বিন্যাস', code: 'স্বেচ্ছাসেবক ও কন্ট্রোল রুমের জন্য অ্যাক্সেস কোড লাগবে।' },
-  en: { title: 'Welcome to the Math Festival', other: 'বাংলা', s1: 'Students', s2: 'Find my room', s3: 'Enter your category and roll number', v2: 'Volunteers', v3: 'Count papers and students in each room', c2: 'Control room', c3: 'All room counts and the seat plan', code: 'Volunteers and the control room need an access code.' },
+  bn: { title: 'গণিত উৎসবে স্বাগতম', other: 'English', s1: 'পরীক্ষার্থী', s2: 'আমার রুম খুঁজি', s3: 'ক্যাটাগরি আর রোল নম্বর দাও', h2: 'আসন সহায়ক', h3: 'রোল লিখে পরীক্ষার্থীকে রুম দেখিয়ে দাও', v2: 'রুমের হিসাব', v3: 'রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব', c2: 'কন্ট্রোল রুম', c3: 'সব রুমের হিসাব ও আসন বিন্যাস', code: 'রুমের হিসাব ও কন্ট্রোল রুমের জন্য অ্যাক্সেস কোড লাগবে।' },
+  en: { title: 'Welcome to the Math Festival', other: 'বাংলা', s1: 'Students', s2: 'Find my room', s3: 'Enter your category and roll number', h2: 'Seat helper', h3: 'For volunteers guiding students to rooms', v2: 'Room report', v3: 'Count papers and students in each room', c2: 'Control room', c3: 'All room counts and the seat plan', code: 'The room report and control room need an access code.' },
 };
 let lang = 'bn', plan = null;
 try { if (localStorage.getItem('bdmo.lang') === 'en') lang = 'en'; } catch { /* private mode */ }

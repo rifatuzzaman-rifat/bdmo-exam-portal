@@ -49,7 +49,7 @@ try {
   await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 800 }); await s.shot('home-wide'); await s.page.setViewportSize({ width: 390, height: 844 }); }
   await s.page.click('#lang');
-  for (const f of ['report.html', 'admin.html', 'seat.html']) {
+  for (const f of ['help.html', 'report.html', 'admin.html', 'seat.html']) {
     await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`);
     if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
   }
@@ -69,6 +69,23 @@ try {
   await has(s.page, '.roomno', 'S 401'); await has(s.page, '#offline', 'No internet');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 860 }); await s.shot('student-wide', { fullPage: true }); }
   step('landing page links, student lookup in Bangla and English, category switch, offline reload');
+
+  // Seat helper, with the clock set to exam day
+  const h = await device('helper', { live: false });
+  await h.page.clock.install({ time: new Date('2027-01-02T04:55:00Z') }); // 10:55 in Dhaka
+  await h.page.goto(`${base}/help.html`); await has(h.page, '[aria-pressed=true]', 'প্রাইমারি'); await has(h.page, '.clock', '৫৫ মিনিট আগে');
+  await h.page.fill('#roll', '৪৩০৬০০'); await has(h.page, '#result', 'একাধিক রুমে');
+  assert.deepEqual(await h.page.locator('#result .seats').first().locator('.roomno').allInnerTexts(), ['রুম\nS 401', 'রুম\nS 404']); await h.shot('helper-two', { fullPage: true });
+  await h.page.click('[data-pick="1"]'); await has(h.page, '#now', 'নিজে বেছেছ'); await h.page.click('[data-pick=auto]');
+  await h.page.click('[data-pick=all]'); await h.page.clock.runFor(6 * 60000);
+  await has(h.page, '[aria-pressed=true]', 'জুনিয়র'); await has(h.page, '#now', 'শেষ পর্ব');
+  await h.page.click('#lang'); await h.page.click('#next'); await h.page.keyboard.type('4306'); assert.equal(await h.page.locator('#result').innerText(), '', 'half a roll shows nothing');
+  await h.page.keyboard.type('00'); await has(h.page, '.seat', 'Junior'); await h.shot('helper-en', { fullPage: true });
+  await h.page.fill('#roll', '999999'); await has(h.page, '#result', 'help desk');
+  assert.ok(await wide(h.page) <= 0, 'helper scrolls sideways');
+  await has(h.page, '#offline', 'without internet'); await h.ctx.setOffline(true); await h.page.reload(); await h.page.fill('#roll', '114462'); await has(h.page, '#result', 'S 203');
+  await h.page.goto(`${base}/help.html?at=09:30`); await has(h.page, '.clock', 'Starts in 30 min'); await has(h.page, '[aria-pressed=true]', 'Primary');
+  step('seat helper follows the clock, shows both rooms when unsure, works offline');
 
   // Live sync
   const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');
@@ -134,7 +151,7 @@ try {
   await c.page.click('[data-do=saveplan]'); await has(c.page, '#plan', 'already has counts, so it cannot be removed');
   await c.page.click('[data-do=undo]');
   await c.page.setInputFiles('[data-csv]', { name: 'p.json', mimeType: 'application/json', buffer: readFileSync('tests/plan-2026.json') });
-  await has(c.page, '#plan', '19 rooms read');
+  await has(c.page, '#plan', '19 rooms read'); await has(c.page, '#plan', 'Add the end time for Primary');
   await c.page.click('[data-do=undo]');
   step('old files stay harmless, other events refused, CSV and print correct, categories with counts locked');
 

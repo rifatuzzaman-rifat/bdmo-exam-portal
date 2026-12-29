@@ -69,7 +69,8 @@ function drawPlan() {
       <label class="check"><input type="checkbox" data-sample ${draft.sample ? 'checked' : ''}> This is sample data. Untick when the real plan is in.</label></div>
     <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
       <input type="time" aria-label="${CAT_NAME[c]} start" data-path="times.${c}.start" data-keep="times.${c}.start" value="${draft.times[c]?.start || ''}">
-      <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div></div>
+      <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div>
+      <p class="quiet">The seat helper moves to the next categories when an exam ends, so fill in the end times too.</p></div>
     <div class="card"><h2>Rooms and rolls</h2>
       <p class="quiet">Write rolls like 114462-539856, or list them one by one with commas. Seats is the number of students, because a range does not tell us that. Leave both empty if the category is not in that room. A locked box already has counts.</p>
       <div class="row"><label class="button">Open a seat plan (CSV or JSON)<input type="file" accept=".csv,.txt,.json,text/csv,application/json" data-csv hidden></label><button data-do="csvsample">Save an example CSV</button></div>
@@ -217,11 +218,13 @@ document.querySelector('main').addEventListener('change', async (e) => {
   if ('csv' in d && e.target.files[0]) {
     try {
       const { rooms, times } = planFromFile(await e.target.files[0].text());
-      draft.times = { ...draft.times, ...times };
+      // Older plan files have a start time only, so keep the end time we know unless the start moved.
+      for (const c of Object.keys(times)) draft.times[c] = { ...(draft.times[c]?.start === times[c].start ? draft.times[c] : {}), ...times[c] };
+      const noEnd = CATS.filter((c) => draft.times[c]?.start && !draft.times[c].end).map((c) => CAT_NAME[c]);
       const old = new Map(draft.rooms.map((r) => [r.id, r]));
       draft.rooms = rooms.map((r) => ({ ...r, whereBn: r.whereBn || old.get(r.id)?.whereBn || '', where: r.where || old.get(r.id)?.where || '', text: Object.fromEntries(CATS.map((c) => [c, formatRanges(r.cats[c]?.rolls)])), seats: Object.fromEntries(CATS.map((c) => [c, String(r.cats[c]?.seats ?? '')])) }));
       dirty = true;
-      planMessage = { ok: true, lines: [`${rooms.length} rooms read. Check them, then press Save plan.`] };
+      planMessage = { ok: true, lines: [`${rooms.length} rooms read. Check them, then press Save plan.`, ...(noEnd.length ? [`Add the end time for ${noEnd.join(', ')}. The file does not have it.`] : [])] };
     } catch (x) { planMessage = { ok: false, lines: [x.message] }; }
     e.target.value = '';
     draw();
