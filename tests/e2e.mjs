@@ -46,7 +46,8 @@ try {
   // Student
   const s = await device('student', { live: false });
   await s.page.goto(`${base}/`); await has(s.page, '#event', '২ জানুয়ারি ২০২৭'); await s.shot('home-bn', { fullPage: true });
-  await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
+  await has(s.page, '.credit', 'একাডেমিক টিম');
+  await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); await has(s.page, '.credit', 'BdMO Academic Team'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 800 }); await s.shot('home-wide'); await s.page.setViewportSize({ width: 390, height: 844 }); }
   await s.page.click('#lang');
   for (const f of ['help.html', 'report.html', 'admin.html', 'seat.html']) {
