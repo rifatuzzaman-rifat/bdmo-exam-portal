@@ -44,9 +44,11 @@ In Firestore, open **Data** and press **Start collection**:
 
 Each code needs at least 8 characters. Use something hard to guess. Changing a code here signs out everyone who used the old one.
 
-### 4. Turn on the website
-In the GitHub repository: **Settings > Pages > Deploy from a branch > main > / (root) > Save**.
-The address is `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`.
+### 4. The website
+The address is `https://bdmo-exam-portal.vercel.app/`. Vercel publishes `main` by itself after every merge.
+The site needs no build step, so any plain file host works. The older address, `https://rifatuzzaman-rifat.github.io/bdmo-exam-portal/`, also follows `main` while GitHub Pages is on.
+
+Use one address for everyone. Phones keep sign-ins and unsent counts separately for each address, although counts that are sent reach the same place.
 
 ### 5. Superadmin (optional, one time)
 Until this is done, everything works with the two codes alone.
@@ -121,7 +123,7 @@ A volunteer presses **Ask for help** and picks what they need or writes a messag
 - Volunteers see the answer only while their page is open. The site cannot send a notification to a locked phone.
 
 ## Free limits
-Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use the database. If the limit is reached, the site keeps working from the phone and files.
+Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use Firestore. If the limit is reached, the site keeps working from the phone and files.
 
 ## For developers
 ```
