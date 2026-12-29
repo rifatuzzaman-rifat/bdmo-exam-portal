@@ -53,7 +53,8 @@ try {
     await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`);
     if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
   }
-  await has(s.page, '#sample', 'নমুনা');
+  await s.page.locator('#event b').waitFor();
+  assert.equal(await s.page.locator('#sample').isVisible(), JSON.parse(readFileSync('data.json')).sample);
   await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'ক্যাটাগরি বেছে');
   await s.page.click('.cat:has-text("প্রাইমারি")'); await has(s.page, '.roomno', 'S 401');
   await s.shot('student-bn', { fullPage: true });
