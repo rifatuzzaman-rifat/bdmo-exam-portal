@@ -314,6 +314,25 @@ export function lookup(plan, cat, roll) {
 }
 
 // ---------------------------------------------------------------------------
+// Dates and times for students, lang is 'bn' or 'en'
+
+export function clock(hm, lang) {
+  const [h, m] = hm.split(':').map(Number), h12 = h % 12 || 12, mm = String(m).padStart(2, '0');
+  if (lang === 'en') return `${h12}:${mm} ${h < 12 ? 'AM' : 'PM'}`;
+  const part = h < 4 ? 'রাত' : h < 6 ? 'ভোর' : h < 12 ? 'সকাল' : h < 15 ? 'দুপুর' : h < 18 ? 'বিকাল' : h < 20 ? 'সন্ধ্যা' : 'রাত';
+  return `${part} ${toBanglaDigits(`${h12}:${mm}`)}`;
+}
+export function day(iso, lang) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number), w = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const en = [['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']];
+  const bn = [['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'], ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর']];
+  const digits = lang === 'bn' ? toBanglaDigits : String;
+  const [days, months] = lang === 'bn' ? bn : en;
+  return `${days[w]}, ${digits(d)} ${months[m - 1]} ${digits(y)}`;
+}
+
+// ---------------------------------------------------------------------------
 // CSV
 
 export function parseCsv(text) {

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<title>BdMO seat finder</title>
+<meta name="theme-color" content="#006cce">
+<meta name="description" content="Find your BdMO exam room by category and roll number.">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/anek-bengali.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="student">
+<header>
+  <div class="bar top">
+    <div class="brand"><a href="index.html"><img src="logo.png" alt="Bangladesh Mathematical Olympiad" width="520" height="215"></a></div>
+    <button id="lang" class="ghost" type="button" lang="en">English</button>
+  </div>
+  <div class="hero">
+  <div id="sample" class="banner warn" hidden></div>
+  <div class="intro">
+    <h1 data-t="title">তোমার রুম কোথায়?</h1>
+    <div id="event" class="event"></div>
+  </div>
+  <img class="school" src="school.svg" alt="" width="640" height="380">
+  </div>
+</header>
+<main>
+  <form id="find" class="card" autocomplete="off">
+    <fieldset>
+      <legend data-t="category">তোমার ক্যাটাগরি</legend>
+      <div id="cats" class="cats"></div>
+    </fieldset>
+    <div>
+      <label for="roll" data-t="roll">রোল নম্বর</label>
+      <input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search">
+    </div>
+    <button class="primary big" data-t="go">রুম দেখাও</button>
+  </form>
+  <section id="result" aria-live="polite"></section>
+  <p id="offline" class="quiet"></p>
+</main>
+<footer><span data-t="help">সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।</span> <a href="index.html" data-t="home">প্রথম পাতা</a></footer>
+<script type="module" src="student.js"></script>
+</body>
+</html>
