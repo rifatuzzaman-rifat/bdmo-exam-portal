@@ -1,6 +1,6 @@
 import { createStore } from './sync.js';
-import { catMark, CAT_NAME, roomCats, calcRow, roomHasData, conflictsIn, allRooms, esc } from './core.js';
-import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
+import { allRooms, esc } from './core.js';
+import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
 import { askHelp } from './help-desk.js';
 import { roomSheets, printPages } from './print.js';
 
@@ -8,26 +8,10 @@ const store = createStore({ page: 'volunteer' });
 const editor = roomEditor($('#room'), store);
 const drawJoin = joinCard($('#join'), store, 'volunteer');
 const drawHelp = askHelp($('#help'), $('dialog#ask'), store, () => editor.id);
-let query = '', results = [];
+const drawRooms = roomPicker($('#rooms'), store);
+let results = [];
 
 editor.onClose = () => { location.hash = ''; };
-
-function drawRooms() {
-  const el = $('#rooms');
-  el.hidden = !store.who.name || !!editor.id;
-  if (el.hidden) return;
-  const all = allRooms(store.setup, store.counts), q = query.trim().toLowerCase();
-  const rooms = all.filter((r) => `${r.name} ${r.where}`.toLowerCase().includes(q));
-  const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
-  paint(el, `<h2>Choose your room</h2>
-    <input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">
-    <div class="roomgrid">${rooms.map((r) => {
-      const room = store.room(r.id), cats = roomCats(r, room);
-      const done = doneOf(r);
-      const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : done ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-      return `<a class="roombtn" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
-    }).join('') || '<p>No room matches.</p>'}</div>`);
-}
 
 function drawFiles() {
   const el = $('#files');
@@ -51,12 +35,14 @@ function route() {
 const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
-  drawStatus(store); drawJoin(); drawHelp(); route(); drawRooms(); drawFiles();
+  drawStatus(store); drawJoin(); drawHelp(); route();
+  $('#rooms').hidden = !store.who.name || !!editor.id;
+  if (!$('#rooms').hidden) drawRooms();
+  drawFiles();
 });
 
 store.subscribe(draw);
 addEventListener('hashchange', () => { results = []; draw(); scrollTo(0, 0); });
-$('#rooms').addEventListener('input', (e) => { if ('search' in e.target.dataset) { query = e.target.value; draw(); } });
 $('#files').addEventListener('click', (e) => {
   const what = e.target.dataset.do;
   if (what === 'print') printPages(roomSheets(store.setup, store.counts, [editor.id], (id) => store.configured && store.isUnsent(id)));

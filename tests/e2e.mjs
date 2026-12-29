@@ -202,6 +202,37 @@ try {
   await setRules(rules); await c.page.reload(); await has(c.page, '.team', 'Who is working');
   step('site works the same until the new rules are published');
 
+  // Both staff pages in one browser, as when someone tries the site alone
+  const o = await device('one-browser', { width: 1280, height: 900 }), v = await o.ctx.newPage();
+  v.setDefaultTimeout(15000);
+  await v.goto(`${base}/report.html`); await joinAs(v, 'Solo', 'vol-code-2027'); await has(v, '#status', 'Live');
+  await o.page.goto(`${base}/admin.html`); await joinAs(o.page, 'Solo', 'ctl-code-2027'); await has(o.page, '#status', 'Live');
+  await o.page.reload(); await has(o.page, '#status', 'Live'); await has(o.page, '#help h2', 'Help requests');
+  await v.reload(); await v.click('[data-ask]'); await v.click('.kind:has-text("teacher")'); await v.click('.ask-form .big');
+  await has(o.page, '.desk .open', 'Need a teacher'); await o.page.click('[data-set=coming]'); await has(v, '#help .state', 'on the way');
+  await has(o.page, '.team', 'Solo'); await o.ctx.close();
+  step('control room and room report work side by side in one browser');
+
+  // One person, one page, both jobs, on a phone
+  const m = await device('both-jobs');
+  await m.page.goto(`${base}/report.html`); await joinAs(m.page, 'Tania', 'ctl-code-2027'); await has(m.page, '#join', 'only on the control room page');
+  await m.page.goto(`${base}/admin.html`); await joinAs(m.page, 'Tania', 'ctl-code-2027'); await has(m.page, '#status', 'Live');
+  assert.equal(await c.page.locator('.team li', { hasText: 'Tania' }).count(), 0, 'not listed before opening a room');
+  await m.page.click('[data-tab=work]'); assert.equal(await m.page.locator('#workseat a').getAttribute('href'), 'help.html'); await m.page.fill('[data-search]', '305'); await m.shot('both-rooms');
+  await m.page.click('.roombtn:has-text("S 305")'); await field(m.page, 'Junior Sent').fill('41'); await m.page.getByLabel('Junior Returned plus one').click();
+  await has(m.page, '#workroom .roomhead', 'Sent'); await has(c.page, '.rooms', 'Tania'); await has(c.page, '.team li.on', 'Room S 305');
+  await m.page.evaluate(() => scrollTo(0, 0)); await m.shot('both-room');
+  assert.ok(await wide(m.page) <= 0, 'my room scrolls sideways');
+  await m.page.click('[data-tab=live]'); await has(m.page, '.team li.on', 'Tania'); await m.page.reload(); await has(m.page, '#workroom h2', 'S 305');
+  await m.page.click('[data-do=p-one]'); await m.page.waitForFunction(() => window.printed?.includes('S 305'));
+  await m.ctx.setOffline(true); await m.page.click('#askhelp [data-ask]'); assert.equal(await m.page.locator('[name=room]').inputValue(), 's-305');
+  await m.page.click('.kind:has-text("answer papers")'); await m.page.click('.ask-form .big'); await has(m.page, '#askhelp .state', 'Nobody has seen this yet');
+  await m.ctx.setOffline(false); await has(c.page, '.desk .open', 'Room S 305, Tania'); await m.page.locator('#askhelp .request').waitFor({ state: 'detached' });
+  await c.page.click('.desk .open [data-set=coming]'); await has(m.page, '.desk .request.coming', 'Need answer papers'); await m.shot('both-help');
+  await m.page.click('#workroom [data-close]'); await has(m.page, '#workrooms', 'Choose your room'); await has(c.page, '.team li:not(.on)', 'Tania');
+  await m.ctx.close();
+  step('one person does both jobs in the control room page');
+
   // Changing the code locks volunteers out
   await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));
   await a.page.getByLabel('Primary Returned plus one').click();

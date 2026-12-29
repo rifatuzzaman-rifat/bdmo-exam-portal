@@ -8,7 +8,7 @@ A website for exam day. The main address opens a landing page that links to the 
 | `seat.html` | Students | Category and roll number give the room, time and venue. Bangla first, with an English switch. |
 | `help.html` | Volunteers at the gate | Type a roll, see the room. The clock and the exam times choose the categories. `help.html?at=13:30` shows how it behaves at that time, for training. |
 | `report.html` | Volunteers | Seats, Sent, Returned and Present for each room, with notes. |
-| `admin.html` | Control room | Live counts, conflicts, seat plan, printing, CSV and backup files. |
+| `admin.html` | Control room | Everything a volunteer can do, plus live counts, conflicts, seat plan, printing, CSV and backup files. |
 
 Every page works without internet after it has been opened once on that phone.
 Counts are saved on the phone first, then sent when there is internet.
@@ -79,6 +79,14 @@ Each number remembers which earlier edits it replaced. If two people change the 
 The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Seat helper phones are not listed, because that page has no sign-in.
 
 This needs the rules in `firestore.rules` to be published. With older rules, everything else works as before.
+
+## The control room can do a volunteer's work
+People who do both jobs need only `admin.html` and the control room code. The **Room report** tab has everything a volunteer has: choose a room, enter counts, add notes, ask for help, print the room sheet and open the seat helper. They appear in **Who is working** while they have a room open.
+
+The volunteer code opens only the volunteer page.
+
+## Two pages in one browser
+The control room and the room report keep separate sign-ins. Each asks for its own code once, and both can stay open side by side.
 
 ## Help requests
 A volunteer presses **Ask for help** and picks what they need or writes a message. The control room sees it at the top of every tab, with a sound that repeats every 30 seconds until someone marks it seen. They can reply, say help is on the way, and mark it resolved.

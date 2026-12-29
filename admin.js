@@ -1,7 +1,7 @@
 import { createStore } from './sync.js';
-import { whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
-import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
-import { helpDesk } from './help-desk.js';
+import { allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
+import { helpDesk, askHelp } from './help-desk.js';
 import { roomSheets, summaryPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
@@ -9,11 +9,31 @@ const dialog = $('dialog#room');
 const editor = roomEditor(dialog, store, { control: true });
 const drawJoin = joinCard($('#join'), store, 'control');
 const drawHelp = helpDesk($('#help'), store);
-let tab = 'live', filter = 'all', results = [], extra = '0', fillNote = '';
+// The volunteer's part, for people who do both jobs.
+const work = roomEditor($('#workroom'), store, { control: true });
+const drawWorkRooms = roomPicker($('#workrooms'), store);
+const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
+work.onClose = () => { location.hash = ''; };
+addEventListener('hashchange', () => { if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
+let tab = location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
 let draft = null, planMessage = null, sitePlan = null;
 
 editor.onClose = () => dialog.close();
 dialog.addEventListener('close', () => editor.open(null));
+
+// ----- my room -----
+function myRoom() {
+  let id = '';
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* bad link */ }
+  return id && allRooms(store.setup, store.counts).some((r) => r.id === id) ? id : null;
+}
+function drawWork() {
+  work.open(myRoom());
+  drawAsk();
+  $('#workrooms').hidden = $('#workseat').hidden = !!work.id;
+  $('#workprint').hidden = !work.id;
+  if (!work.id) drawWorkRooms();
+}
 
 // ----- live counts -----
 const FILTERS = {
@@ -32,7 +52,7 @@ function teamCard(rooms) {
   const roomLink = (r) => `<button class="link" data-open="${esc(r.id)}">${esc(r.name)}</button>`;
   return `<div class="card team"><div class="cardhead"><h2>Who is working</h2><span class="pill ${w.active ? 'ok' : ''}">${w.active} active now</span></div>
     ${w.crowded.map((c) => `<p class="banner warn">Room ${esc(c.room.name)} is open on ${c.names.length} phones: ${c.names.map(esc).join(', ')}. Ask one of them to stop, so the counts do not clash.</p>`).join('')}
-    ${w.list.length ? `<ul class="people">${w.list.map((p) => `<li class="${p.active ? 'on' : ''}"><b>${esc(p.name)}</b><span>${p.room ? `Room ${byId.has(p.room) ? roomLink(byId.get(p.room)) : esc(p.room)}` : 'Choosing a room'}</span><small>${p.active ? 'Active now' : `Last seen ${ago(p.ago)}`}</small></li>`).join('')}</ul>`
+    ${w.list.length ? `<ul class="people">${w.list.map((p) => `<li class="${p.active ? 'on' : ''}"><b>${esc(p.name)}</b><span>${p.room ? `Room ${byId.has(p.room) ? roomLink(byId.get(p.room)) : esc(p.room)}` : p.active ? 'Choosing a room' : 'No room open'}</span><small>${p.active ? 'Active now' : `Last seen ${ago(p.ago)}`}</small></li>`).join('')}</ul>`
       : `<p class="quiet">${store.peopleState === 'loading' ? 'Loading…' : 'No volunteer has opened the room report yet.'}</p>`}
     ${w.empty.length ? `<details><summary>${w.empty.length} unfinished ${w.empty.length === 1 ? 'room' : 'rooms'} with nobody working</summary><div class="row">${w.empty.map(roomLink).join('')}</div></details>` : ''}</div>`;
 }
@@ -170,10 +190,11 @@ const draw = redraw(() => {
   const named = !!store.who.name;
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
-  for (const k of ['live', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
+  for (const k of ['live', 'work', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
   if (!named) { $('#help').hidden = true; return; }
   drawHelp();
-  ({ live: drawLive, plan: drawPlan, files: drawFiles })[tab]();
+  store.work(myRoom());
+  ({ live: drawLive, work: drawWork, plan: drawPlan, files: drawFiles })[tab]();
   if (dialog.open) editor.draw();
 });
 
@@ -203,6 +224,7 @@ const actions = {
   },
   theirs() { store.settleSetup(false); dirty = false; draft = freshDraft(); },
   mine: () => store.settleSetup(true),
+  'p-one': () => printPages(roomSheets(store.setup, store.counts, [work.id], (id) => store.configured && store.isUnsent(id))),
   'p-sum': () => printPages(summaryPages(store.setup, store.counts)),
   'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true })),
   'p-all': () => printPages(roomSheets(store.setup, store.counts)),
@@ -214,7 +236,7 @@ const actions = {
 
 document.querySelector('main').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b || b.closest('#workroom, #askhelp')) return; // these handle their own buttons
   const d = b.dataset;
   if (d.tab) { tab = d.tab; results = []; planMessage = null; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }
