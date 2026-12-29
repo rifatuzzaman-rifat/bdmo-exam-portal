@@ -6,6 +6,7 @@ A website for exam day. The main address opens a landing page that links to the 
 |---|---|---|
 | `index.html` | Everyone | Landing page with links to the other three. |
 | `seat.html` | Students | Category and roll number give the room, time and venue. Bangla first, with an English switch. |
+| `help.html` | Volunteers at the gate | Type a roll, see the room. The clock and the exam times choose the categories. `help.html?at=13:30` shows how it behaves at that time, for training. |
 | `report.html` | Volunteers | Seats, Sent, Returned and Present for each room, with notes. |
 | `admin.html` | Control room | Live counts, conflicts, seat plan, printing, CSV and backup files. |
 

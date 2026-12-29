@@ -314,6 +314,55 @@ export function lookup(plan, cat, roll) {
 }
 
 // ---------------------------------------------------------------------------
+// Seat helper: which categories sit next?
+
+const minutes = (hm) => +hm.slice(0, 2) * 60 + +hm.slice(3);
+
+// Categories that start together form one session, earliest first.
+export function sessionsOf(plan) {
+  const used = CATS.filter((c) => plan.times[c] && plan.rooms.some((r) => r.cats[c]));
+  const by = new Map();
+  for (const c of used) {
+    const { start, end } = plan.times[c];
+    if (!by.has(start)) by.set(start, { start, end: end || '', at: minutes(start), cats: [] });
+    const s = by.get(start);
+    s.cats.push(c);
+    if (end && end > s.end) s.end = end;
+  }
+  return [...by.values()].sort((a, b) => a.at - b.at);
+}
+
+// Bangladesh is always UTC+6, so a phone set to another time zone still gets it right.
+export function dhakaNow(ms = Date.now()) {
+  const d = new Date(ms + 6 * 3600000).toISOString();
+  return { date: d.slice(0, 10), at: minutes(d.slice(11, 16)) };
+}
+
+// A session stays until its exam ends, because late students still come, or until the next
+// one starts if that is sooner. A plan with no end time is taken as a one-hour exam.
+export function sessionNow(plan, now = dhakaNow()) {
+  const list = sessionsOf(plan);
+  const ends = list.map((s, i) => (i === list.length - 1 ? Infinity : Math.min(s.end ? minutes(s.end) : s.at + 60, list[i + 1].at)));
+  const today = now.date === plan.event.date;
+  const index = today ? Math.max(0, ends.findIndex((t) => now.at < t)) : 0;
+  return { list, index, today, switchAt: today && ends[index] !== Infinity ? ends[index] : null };
+}
+
+// Every room a roll could belong to, one entry per room, split by session.
+// Ranges of two categories can overlap, so the answer may have more than one room.
+export function findSeats(plan, roll, cats) {
+  const hit = (list) => {
+    const rooms = new Map();
+    for (const c of list) {
+      const { room } = lookup(plan, c, roll);
+      if (room) rooms.set(room.id, { room, cats: [...(rooms.get(room.id)?.cats || []), c] });
+    }
+    return [...rooms.values()];
+  };
+  return { here: hit(cats), elsewhere: hit(CATS.filter((c) => !cats.includes(c))) };
+}
+
+// ---------------------------------------------------------------------------
 // Dates and times for students, lang is 'bn' or 'en'
 
 export function clock(hm, lang) {

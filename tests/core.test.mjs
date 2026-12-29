@@ -75,6 +75,21 @@ test('totals do not cancel, blanks stay incomplete', () => {
   assert.equal(s.total.unaccounted, 4); assert.equal(s.total.incomplete, 1); assert.equal(s.total.used, 78);
   assert.equal(s.rooms[1].rows[0].unaccounted, -2); assert.equal(s.rooms[2].rows[0].unaccounted, null);
 });
+test('seat helper follows the clock and the plan', () => {
+  const at = (h, m, date = '2027-01-02') => ({ date, at: h * 60 + m });
+  const p = c.cleanSetup({ event: { id: 'e', date: '2027-01-02' }, rooms: plan.rooms, times: { P: { start: '10:00', end: '11:00' }, S: { start: '10:00', end: '11:00' }, J: { start: '14:00', end: '15:00' }, HS: { start: '14:00' } } });
+  const cats = (now, x = p) => { const s = c.sessionNow(x, now); return s.list[s.index].cats.join(); };
+  assert.equal(cats(at(7, 0)), 'P,S'); assert.equal(cats(at(10, 59)), 'P,S'); assert.equal(cats(at(11, 0)), 'J,HS'); assert.equal(cats(at(20, 0)), 'J,HS');
+  assert.equal(cats(at(15, 0, '2027-01-01')), 'P,S', 'another day starts with the first session');
+  const noEnd = { ...p, times: { P: { start: '10:00' }, J: { start: '14:00' } } };
+  assert.equal(cats(at(10, 59), noEnd), 'P'); assert.equal(cats(at(11, 0), noEnd), 'J', 'no end time means one hour');
+  assert.equal(cats(at(10, 16), { ...p, times: { P: { start: '10:00' }, J: { start: '10:15' } } }), 'J', 'never later than the next start');
+  assert.deepEqual(c.sessionNow({ ...p, times: {} }, at(9, 0)).list, []);
+  assert.deepEqual(c.dhakaNow(Date.UTC(2027, 0, 1, 19, 5)), at(1, 5));
+  const both = c.findSeats(p, 430600, ['P', 'S']);
+  assert.deepEqual(both.here.map((x) => x.room.name), ['S 401', 'S 404'], 'both possible rooms are shown');
+  assert.deepEqual(c.findSeats(p, 200000, ['P', 'S']).here.map((x) => [x.room.name, x.cats.join()]), [['S 401', 'P,S']], 'one card when both sit in one room');
+});
 test('CSV export neutralises formulas and quotes', () => {
   const setup = { event: { name: 'E' }, rooms: c.planFromCsv('Room,Category,From,To\n=1+1,P,1,9\n') };
   assert.match(c.masterCsv(setup, {}), /,'=1\+1,/);
