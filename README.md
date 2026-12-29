@@ -80,6 +80,13 @@ The control room sees each volunteer's name, the room they have open, and when t
 
 This needs the rules in `firestore.rules` to be published. With older rules, everything else works as before.
 
+## Help requests
+A volunteer presses **Ask for help** and picks what they need or writes a message. The control room sees it at the top of every tab, with a sound that repeats every 30 seconds until someone marks it seen. They can reply, say help is on the way, and mark it resolved.
+
+- A request made without internet says **Not sent** until it really reaches the server, then goes by itself.
+- The control room page must stay open. Click anywhere on it once, because browsers block sound until then.
+- Volunteers see the answer only while their page is open. The site cannot send a notification to a locked phone.
+
 ## Free limits
 Firestore's free plan allows 50,000 reads and 20,000 writes a day. Volunteers only listen to the room they have open, and students never use the database. If the limit is reached, the site keeps working from the phone and files.
 

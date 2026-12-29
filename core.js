@@ -435,6 +435,24 @@ export function masterCsv(setup, counts) {
 }
 
 // ---------------------------------------------------------------------------
+// Help requests
+
+export const HELP_KINDS = {
+  questions: 'Need question papers', papers: 'Need answer papers', people: 'Need more volunteers',
+  teacher: 'Need a teacher', medical: 'Medical help', other: 'Something else',
+};
+export function cleanHelp(id, x) {
+  const ms = (t) => t?.toMillis?.() || (Number.isFinite(t) ? t : 0);
+  return {
+    id, uid: cleanStr(x.uid, 128), name: cleanStr(x.name, 60) || 'Unknown', room: cleanStr(x.room, 60), roomName: cleanStr(x.roomName, 60),
+    kind: Object.hasOwn(HELP_KINDS, x.kind) ? x.kind : 'other', text: cleanStr(x.text, 300),
+    state: ['unsent', 'open', 'seen', 'coming', 'resolved', 'cancelled'].includes(x.state) ? x.state : 'open',
+    by: cleanStr(x.by, 60), made: ms(x.made), stateAt: ms(x.stateAt) || ms(x.made),
+    replies: (Array.isArray(x.replies) ? x.replies : []).map((r) => ({ t: cleanStr(r?.t, 300), by: cleanStr(r?.by, 60), at: ms(r?.at) })),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Who is working. Phones report every five minutes while the page is open.
 
 export function whoIsWorking(people, rooms, now) {

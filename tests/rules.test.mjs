@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, deleteDoc, getDocs, collection, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteDoc, getDocs, collection, serverTimestamp, updateDoc, query, where } from 'firebase/firestore';
 let env;
 const V = 'volunteer-code-1', C = 'control-code-1';
 const as = (u) => (u ? env.authenticatedContext(u) : env.unauthenticatedContext()).firestore();
@@ -46,6 +46,28 @@ test('who is working', async () => {
   await assertFails(mine('v', 'v', { phone: '1' }));
   await assertFails(getDocs(collection(as('v'), 'events/e/presence')));
   await assertSucceeds(getDocs(collection(as('c'), 'events/e/presence')));
+});
+test('help requests', async () => {
+  await assertSucceeds(join('w', 'volunteer', V));
+  const ref = (u, id = 'h1') => doc(as(u), 'events/e/help', id);
+  const ask = (u, x = {}, id) => setDoc(ref(u, id), { uid: u, name: u, room: 'r', roomName: 'R', kind: 'papers', text: '', made: 1, state: 'open', by: '', replies: [], stateAt: serverTimestamp(), ...x });
+  await assertSucceeds(getDoc(ref('v')));
+  await assertSucceeds(ask('v'));
+  for (const bad of [{ uid: 'w' }, { kind: 'x' }, { text: 'x'.repeat(301) }, { state: 'resolved' }, { extra: 1 }, { replies: [1] }]) await assertFails(ask('v', bad, 'h2'));
+  await assertFails(ask('stranger', {}, 'h3'));
+  await assertFails(getDoc(ref('w')));
+  await assertFails(getDocs(collection(as('w'), 'events/e/help')));
+  await assertSucceeds(getDocs(query(collection(as('v'), 'events/e/help'), where('uid', '==', 'v'))));
+  await assertFails(getDocs(query(collection(as('w'), 'events/e/help'), where('uid', '==', 'v'))));
+  await assertSucceeds(getDocs(collection(as('c'), 'events/e/help')));
+  const now = { stateAt: serverTimestamp() };
+  await assertFails(updateDoc(ref('v'), { state: 'coming', ...now }));
+  await assertFails(updateDoc(ref('w'), { state: 'cancelled', ...now }));
+  await assertFails(updateDoc(ref('c'), { text: 'changed', state: 'seen', ...now }));
+  await assertSucceeds(updateDoc(ref('c'), { state: 'coming', by: 'c', replies: [{ t: 'ok', by: 'c', at: 1 }], ...now }));
+  await assertSucceeds(updateDoc(ref('v'), { state: 'cancelled', ...now }));
+  await assertSucceeds(updateDoc(ref('c'), { state: 'resolved', by: 'c', ...now }));
+  await assertFails(updateDoc(ref('v'), { state: 'cancelled', ...now }));
 });
 test('changing a code shuts out people with the old one', async () => {
   await codes({ volunteer: 'brand-new-code', control: C });

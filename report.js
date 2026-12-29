@@ -1,11 +1,13 @@
 import { createStore } from './sync.js';
 import { catMark, CAT_NAME, roomCats, calcRow, roomHasData, conflictsIn, allRooms, esc } from './core.js';
 import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
+import { askHelp } from './help-desk.js';
 import { roomSheets, printPages } from './print.js';
 
 const store = createStore({ page: 'volunteer' });
 const editor = roomEditor($('#room'), store);
 const drawJoin = joinCard($('#join'), store, 'volunteer');
+const drawHelp = askHelp($('#help'), $('dialog#ask'), store, () => editor.id);
 let query = '', results = [];
 
 editor.onClose = () => { location.hash = ''; };
@@ -49,7 +51,7 @@ function route() {
 const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
-  drawStatus(store); drawJoin(); route(); drawRooms(); drawFiles();
+  drawStatus(store); drawJoin(); drawHelp(); route(); drawRooms(); drawFiles();
 });
 
 store.subscribe(draw);

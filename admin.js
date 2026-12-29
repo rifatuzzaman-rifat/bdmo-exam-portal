@@ -1,12 +1,14 @@
 import { createStore } from './sync.js';
 import { whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, download, fileName, signed, shown, timeOf } from './room-editor.js';
+import { helpDesk } from './help-desk.js';
 import { roomSheets, summaryPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
 const editor = roomEditor(dialog, store, { control: true });
 const drawJoin = joinCard($('#join'), store, 'control');
+const drawHelp = helpDesk($('#help'), store);
 let tab = 'live', filter = 'all', results = [], extra = '0', fillNote = '';
 let draft = null, planMessage = null, sitePlan = null;
 
@@ -24,6 +26,7 @@ const FILTERS = {
 const ago = (n) => (n < 1 ? 'just now' : n < 60 ? `${n} min ago` : `${Math.floor(n / 60)} h ${n % 60} min ago`);
 function teamCard(rooms) {
   if (!store.configured || store.peopleState === 'off') return '';
+  if (store.helpState === 'rules') return ''; // the notice at the top covers both
   if (store.peopleState === 'rules') return '<div class="card"><h2>Who is working</h2><p class="banner warn">To turn this on, publish the new security rules in Firebase, then reload this page. Counts are not affected.</p></div>';
   const w = whoIsWorking(store.people, rooms, Date.now() + store.clockGap), byId = new Map(rooms.map((r) => [r.id, r]));
   const roomLink = (r) => `<button class="link" data-open="${esc(r.id)}">${esc(r.name)}</button>`;
@@ -168,7 +171,8 @@ const draw = redraw(() => {
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   for (const k of ['live', 'plan', 'files']) $(`#${k}`).hidden = !named || k !== tab;
-  if (!named) return;
+  if (!named) { $('#help').hidden = true; return; }
+  drawHelp();
   ({ live: drawLive, plan: drawPlan, files: drawFiles })[tab]();
   if (dialog.open) editor.draw();
 });
@@ -247,7 +251,7 @@ document.querySelector('main').addEventListener('change', async (e) => {
 });
 
 store.subscribe(draw);
-setInterval(() => { if (!document.hidden && tab === 'live') draw(); }, 30000); // keeps "last seen" right
+setInterval(() => { if (!document.hidden) draw(); }, 30000); // keeps "last seen" right
 store.start().then(async () => {
   offlineReady();
   try { sitePlan = publicPlan(await store.loadSitePlan()); draw(); } catch { /* offline */ }
