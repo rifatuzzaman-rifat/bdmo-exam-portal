@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('../', import.meta.url);
 export function version() {
   const sw = readFileSync(new URL('sw.js', root), 'utf8');
-  const lists = [...sw.matchAll(/const (?:STUDENT|STAFF) = \[(.*?)\];/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])).filter((f) => f !== './');
+  const lists = [...sw.matchAll(/const (?:STUDENT|FONTS|STAFF) = \[(.*?)\];/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])).filter((f) => f !== './');
   const h = createHash('sha256').update(sw.replace(/const VERSION = '.*?';/, ''));
   for (const f of lists) h.update(f).update(readFileSync(new URL(f, root)));
   return h.digest('hex').slice(0, 10);

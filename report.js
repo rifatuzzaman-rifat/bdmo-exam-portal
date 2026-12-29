@@ -1,5 +1,5 @@
 import { createStore } from './sync.js';
-import { roomCats, calcRow, roomHasData, conflictsIn, allRooms, esc } from './core.js';
+import { catMark, CAT_NAME, roomCats, calcRow, roomHasData, conflictsIn, allRooms, esc } from './core.js';
 import { $, redraw, paint, roomEditor, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
 import { roomSheets, printPages } from './print.js';
 
@@ -16,13 +16,14 @@ function drawRooms() {
   if (el.hidden) return;
   const all = allRooms(store.setup, store.counts), q = query.trim().toLowerCase();
   const rooms = all.filter((r) => `${r.name} ${r.where}`.toLowerCase().includes(q));
+  const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
   paint(el, `<h2>Choose your room</h2>
     <input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">
     <div class="roomgrid">${rooms.map((r) => {
       const room = store.room(r.id), cats = roomCats(r, room);
-      const done = cats.length && cats.every((c) => calcRow(r.cats[c], room, c).unaccounted !== null);
+      const done = doneOf(r);
       const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : done ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-      return `<a class="roombtn" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><span>${cats.join(', ')}</span><small>${esc(r.where)}</small>${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
+      return `<a class="roombtn" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
     }).join('') || '<p>No room matches.</p>'}</div>`);
 }
 

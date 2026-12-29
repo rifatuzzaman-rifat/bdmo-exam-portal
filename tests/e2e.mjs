@@ -52,13 +52,14 @@ try {
   await s.shot('student-bn', { fullPage: true });
   await s.page.fill('#roll', '540000'); await s.page.click('.big');
   await s.page.click('[data-switch=J]'); await has(s.page, '.roomno', 'S 302');
-  await s.page.click('#lang'); await has(s.page, '.who', 'Junior'); await s.shot('student-en', { fullPage: true });
+  await s.page.click('#lang'); await has(s.page, '.who', 'Junior'); await has(s.page, '.ticket', '2:00 PM – 3:00 PM'); await s.shot('student-en', { fullPage: true });
   await s.page.fill('#roll', '999999'); await s.page.click('.big'); await has(s.page, '#result', 'help desk');
   assert.ok(await wide(s.page) <= 0, 'student page scrolls sideways');
   await has(s.page, '#offline', 'works without internet');
   await s.ctx.setOffline(true); await s.page.reload();
   await s.page.fill('#roll', '114462'); await s.page.click('.cat:has-text("Primary")'); await s.page.click('.big');
   await has(s.page, '.roomno', 'S 401'); await has(s.page, '#offline', 'No internet');
+  if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 860 }); await s.shot('student-wide', { fullPage: true }); }
   step('student lookup in Bangla and English, category switch, offline reload');
 
   // Live sync
@@ -68,7 +69,7 @@ try {
   await joinAs(c.page, 'Control', 'ctl-code-2027'); await has(c.page, '#status', 'Live');
   await c.page.click('[data-tab=plan]');
   await field(c.page, 'Primary seats, room S 401').fill('40'); await field(c.page, 'Secondary seats, room S 401').fill('30');
-  await c.shot('control-plan');
+  await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-plan');
   await c.page.click('[data-do=saveplan]'); await has(c.page, '#plan', 'Plan saved'); await has(c.page, '#plan', 'Students still see an older plan');
   await c.page.click('[data-tab=live]'); await c.page.fill('[data-extra]', '2'); await c.page.click('[data-do=fill]'); await has(c.page, '#live', '2 filled');
   for (const [d, n] of [[a, 'Rahim'], [b, 'Karim']]) {
@@ -102,7 +103,7 @@ try {
   await a.shot('volunteer-offline');
   await a.ctx.setOffline(false);
   await has(c.page, '.settle', 'S 401'); await has(a.page, '.clash', 'Two different counts');
-  await c.shot('control-conflict');
+  await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-conflict');
   await c.page.click('[data-tab=files]'); await c.page.click('[data-do=p-sum]');
   await c.page.waitForFunction(() => /WARNING: 1 count is still in conflict/.test(window.printed));
   const stale = await b.page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('bdmo.counts.'))));

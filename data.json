@@ -2,24 +2,28 @@
  "sample": true,
  "event": {
   "id": "dhaka-2027",
-  "name": "BdMO 2027 Dhaka Regional",
-  "nameBn": "বিডিএমও ২০২৭ ঢাকা আঞ্চলিক",
+  "name": "Dhaka Regional Math Festival 2027",
+  "nameBn": "ঢাকা আঞ্চলিক গণিত উৎসব ২০২৭",
   "venue": "St. Joseph Higher Secondary School, Dhaka",
-  "venueBn": "সেন্ট যোসেফ উচ্চ মাধ্যমিক বিদ্যালয়, ঢাকা",
+  "venueBn": "সেন্ট যোসেফ হায়ার সেকেন্ডারি স্কুল, ঢাকা",
   "date": "2027-01-02"
  },
  "times": {
   "P": {
-   "start": "09:45"
+   "start": "10:00",
+   "end": "11:00"
   },
   "J": {
-   "start": "09:45"
+   "start": "14:00",
+   "end": "15:00"
   },
   "S": {
-   "start": "09:45"
+   "start": "10:00",
+   "end": "11:00"
   },
   "HS": {
-   "start": "09:45"
+   "start": "14:00",
+   "end": "15:00"
   }
  },
  "rooms": [
