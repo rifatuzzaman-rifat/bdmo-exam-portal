@@ -1,13 +1,13 @@
 // Keeps this device's copy, and syncs it with Firestore when it can.
 // Every change is written to the device first. A room is "unsent" while the
 // device holds anything the server's last known copy does not.
-import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, roomHasData, setReg, uid } from './core.js';
+import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, roomHasData, setReg, uid, cleanHelp } from './core.js';
 import { firebaseConfig as realConfig } from './config.js';
 
 const testing = ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('bdmo.emulator');
 const config = testing ? { apiKey: 'demo', projectId: 'demo-bdmo', appId: 'demo' } : realConfig;
 
-const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.' };
+const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
 export function createStore({ page }) {
@@ -21,6 +21,7 @@ export function createStore({ page }) {
   const BEAT = 5 * 60000, BEATS_PER_HOUR = 40; // keeps 40 phones well inside the free daily limits
   let people = [], peopleState = 'off', stopPeople = null, clockGap = 0;
   let beatSent = '', beatBusy = false, beatOffUntil = 0, beatTimer = null, beats = [];
+  let helpDocs = [], helpState = 'off', stopHelp = null, helpBusy = false, extrasRetry = 0;
   const listeners = new Set();
   const notify = () => listeners.forEach((f) => f());
   const setStatus = (s, p = '') => { if (s !== status || p !== problem) { status = s; problem = p; notify(); } };
@@ -58,7 +59,7 @@ export function createStore({ page }) {
     const changedEvent = s.event.id !== eventId();
     setup = s;
     save(K.setup, s);
-    if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); beat(); }
+    if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); listenHelp(); beat(); }
   }
   async function loadSitePlan() {
     const res = await fetch('data.json', { cache: 'no-cache' });
@@ -146,9 +147,62 @@ export function createStore({ page }) {
     }, (e) => { stopSetup = null; onError(e); });
     listenCounts();
     listenPeople();
+    listenHelp();
     beat();
     pushSetup();
     pushSoon(0);
+  }
+
+  // ----- help requests -----
+  // A request waits in this list until the server has it, and is shown as not sent until then.
+  const outbox = () => load(K.help + eventId(), []);
+  const saveOutbox = (list) => save(K.help + eventId(), list);
+  function listenHelp() {
+    stopHelp?.();
+    helpDocs = []; helpState = 'loading';
+    const all = fb.collection(db, 'events', eventId(), 'help');
+    stopHelp = fb.onSnapshot(page === 'control' ? all : fb.query(all, fb.where('uid', '==', uidNow)), (snap) => {
+      helpDocs = snap.docs.map((d) => cleanHelp(d.id, d.data({ serverTimestamps: 'estimate' })));
+      helpState = 'on';
+      const have = new Set(helpDocs.map((x) => x.id)), left = outbox();
+      if (left.some((x) => have.has(x.id))) saveOutbox(left.filter((x) => !have.has(x.id)));
+      notify();
+    }, (e) => {
+      stopHelp = null;
+      helpState = String(e?.code).includes('permission-denied') ? 'rules' : 'off';
+      extrasRetry = Date.now() + 5 * 60000;
+      notify();
+    });
+  }
+  async function sendHelp() {
+    if (page !== 'volunteer' || helpBusy || !db || !uidNow || status === 'needcode' || helpState === 'rules' || !navigator.onLine) return;
+    helpBusy = true;
+    const e = eventId();
+    try {
+      for (const x of outbox().filter((y) => !y.sent)) {
+        const ref = fb.doc(db, 'events', e, 'help', x.id);
+        // A transaction fails when offline instead of queueing out of sight, and never sends one request twice.
+        await fb.runTransaction(db, async (t) => {
+          if ((await t.get(ref)).exists()) return;
+          const { id, sent, ...data } = x;
+          t.set(ref, { ...data, uid: uidNow, state: 'open', by: '', replies: [], stateAt: fb.serverTimestamp() });
+        });
+        if (eventId() === e) saveOutbox(outbox().map((y) => (y.id === x.id ? { ...y, sent: true } : y)));
+        notify();
+      }
+    } catch { /* stays marked as not sent, and is tried again */ }
+    helpBusy = false;
+  }
+  async function changeHelp(id, change) {
+    try {
+      const ref = fb.doc(db, 'events', eventId(), 'help', id);
+      if (!navigator.onLine) return false;
+      await fb.runTransaction(db, async (t) => {
+        const snap = await t.get(ref);
+        if (snap.exists()) t.update(ref, { ...change(snap.data()), stateAt: fb.serverTimestamp() });
+      });
+      return true;
+    } catch { return false; }
   }
 
   // ----- who is working -----
@@ -242,13 +296,15 @@ export function createStore({ page }) {
     if (!config) return;
     if (!fb || (!uidNow && status !== 'needcode')) return void connect();
     beat();
+    sendHelp();
+    if (status !== 'needcode' && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); }
     if (status === 'needcode' || !navigator.onLine) return;
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
     if (load(K.unsentSetup, null) && !setupClash) pushSetup();
     if (allEvents().some((e) => unsent(e).length)) push();
   }, 10000);
-  addEventListener('online', () => (uidNow ? pushSoon(0) : connect()));
+  addEventListener('online', () => { if (uidNow) { pushSoon(0); sendHelp(); } else connect(); });
   addEventListener('offline', () => { if (status === 'live') setStatus('offline'); });
   addEventListener('visibilitychange', () => { beat(); if (document.hidden && uidNow) pushSoon(0); });
   addEventListener('storage', (ev) => {
@@ -271,6 +327,25 @@ export function createStore({ page }) {
     get setupClash() { return setupClash; },
     get setupUnsent() { return !!load(K.unsentSetup, null); },
     get who() { return who(); },
+    get helpState() { return helpState; },
+    get help() {
+      const have = new Set(helpDocs.map((x) => x.id));
+      return [...outbox().filter((x) => !have.has(x.id)).map((x) => cleanHelp(x.id, { ...x, state: x.sent ? 'open' : 'unsent' })), ...helpDocs].sort((a, b) => b.made - a.made);
+    },
+    askHelp({ kind, text, room, roomName }) {
+      saveOutbox([...outbox(), { id: uid(), name: who().name || 'Unknown', kind, text: text.slice(0, 300), room, roomName, made: Date.now() }]);
+      notify();
+      sendHelp();
+    },
+    async cancelHelp(id) {
+      const x = outbox().find((y) => y.id === id);
+      if (x && !x.sent && !helpBusy) { saveOutbox(outbox().filter((y) => y.id !== id)); notify(); return true; }
+      return changeHelp(id, () => ({ state: 'cancelled' }));
+    },
+    answerHelp: (id, state, reply) => changeHelp(id, (x) => ({
+      state, by: who().name || 'Control room',
+      replies: reply ? [...(x.replies || []), { t: reply.slice(0, 300), by: who().name || 'Control room', at: Date.now() }].slice(-30) : x.replies || [],
+    })),
     get people() { return people; },
     get peopleState() { return peopleState; },
     get clockGap() { return clockGap; },

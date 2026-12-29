@@ -84,7 +84,7 @@ try {
   await h.page.fill('#roll', '999999'); await has(h.page, '#result', 'help desk');
   assert.ok(await wide(h.page) <= 0, 'helper scrolls sideways');
   await has(h.page, '#offline', 'without internet'); await h.ctx.setOffline(true); await h.page.reload(); await h.page.fill('#roll', '114462'); await has(h.page, '#result', 'S 203');
-  await h.page.goto(`${base}/help.html?at=09:30`); await has(h.page, '.clock', 'Starts in 30 min'); await has(h.page, '[aria-pressed=true]', 'Primary');
+  await h.page.goto(`${base}/help.html?at=09:30`); await has(h.page, '.clock', 'Starts in 30 min'); assert.ok(await h.page.locator('.brand img').evaluate((i) => i.decode().then(() => i.naturalWidth > 0, () => false)), 'logo shows offline'); await has(h.page, '[aria-pressed=true]', 'Primary');
   step('seat helper follows the clock, shows both rooms when unsure, works offline');
 
   // Live sync
@@ -118,6 +118,31 @@ try {
 
   await has(c.page, '.people .on', 'Rahim'); await has(c.page, '.people .on:has-text("Rahim")', 'Room S 401'); await has(c.page, '.team', '18 unfinished rooms');
   step('control room sees who is active and in which room');
+
+  // Help requests
+  await c.page.click('[data-tab=plan]');
+  await a.page.click('[data-ask]'); await a.page.click('.ask-form .big'); await has(a.page, '[data-error]', 'Choose what');
+  await a.page.click('.kind:has-text("Medical")'); await a.page.locator('[data-urgent]').waitFor(); await a.page.click('.kind:has-text("question papers")');
+  assert.equal(await a.page.locator('[data-urgent]').isVisible(), false);
+  assert.equal(await a.page.locator('[data-error]').isVisible(), false);
+  await a.page.fill('[name=text]', '5 more <Primary>'); await a.shot('help-ask'); await a.page.click('.ask-form .big');
+  await has(a.page, '#help .state', 'Waiting for the control room');
+  await has(c.page, '.desk .open', '5 more <Primary>'); await has(c.page, '.desk .open', 'Room S 401, Rahim'); assert.equal(await c.page.title(), '(1) Help needed');
+  await c.page.click('[data-set=coming]'); await has(a.page, '#help .state', 'Help is on the way');
+  await c.page.fill('[data-reply]', 'Sending 5 with Mitu'); await c.page.click('.replybox button'); await has(a.page, '#help .reply', 'Sending 5 with Mitu'); await has(a.page, '#help .state', 'on the way');
+  assert.equal(await c.page.locator('[data-reply]').inputValue(), ''); await a.page.evaluate(() => scrollTo(0, 0)); await a.shot('help-volunteer');
+  await a.ctx.setOffline(true); await a.page.click('[data-ask]'); await a.page.click('.kind:has-text("Something")'); await a.page.click('.ask-form .big'); await has(a.page, '[data-error]', 'Write what');
+  await a.page.fill('[name=text]', 'Projector is broken'); await a.page.click('.ask-form .big'); await has(a.page, '#help .state', 'Nobody has seen this yet');
+  await a.page.reload(); await has(a.page, '#help .state', 'Nobody has seen this yet'); await a.shot('help-offline');
+  assert.equal(await c.page.locator('.desk .request.open').count(), 0);
+  await a.ctx.setOffline(false); await has(c.page, '.desk .open', 'Projector is broken'); await has(a.page, '#help .state', 'Waiting for the control room');
+  assert.equal(await c.page.locator('.desk .request.open').count(), 1, 'sent exactly once');
+  await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('help-control');
+  await a.page.click('.request:has-text("Projector") [data-cancel]'); await has(c.page, '.pill', '0 waiting');
+  assert.equal(await b.page.locator('#help .request').count(), 0, 'other volunteers do not see it');
+  await c.page.click('.desk > .request [data-set=resolved]'); await has(a.page, '#help .state', 'Resolved'); await has(c.page, '.desk', '2 finished'); await has(c.page, '.desk', 'No one is waiting');
+  assert.equal(await c.page.title(), 'BdMO control room'); await c.page.click('[data-tab=live]');
+  step('help request sent, answered, resolved; offline one is marked unsent and goes once');
 
   // Offline edits on two phones, then a conflict
   await b.page.click('.roombtn:has-text("S 401")');
@@ -170,9 +195,9 @@ try {
   // Rules published before this feature: counts must work as before
   const setRules = (t) => fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-bdmo:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: t }] } }) });
   const rules = readFileSync('firestore.rules', 'utf8');
-  assert.ok((await setRules(rules.replace(/match \/events\/\{eventId\}\/presence[\s\S]*?;\n    \}\n/, ''))).ok);
-  await c.page.reload(); await has(c.page, '.card', 'publish the new security rules'); await has(c.page, '#status', 'all sent');
-  await b.page.reload(); await b.page.getByLabel('Secondary Present plus one').click(); await has(b.page, '#status', 'all sent'); await has(b.page, '.roomhead', 'Sent');
+  assert.ok((await setRules(rules.replace(/match \/events\/\{eventId\}\/presence[\s\S]*?\n    \}\n/, '').replace(/match \/events\/\{eventId\}\/help[\s\S]*?\n    \}\n/, ''))).ok);
+  await c.page.reload(); await has(c.page, '#help .banner', 'publish the new security rules'); await has(c.page, '#status', 'all sent');
+  await b.page.reload(); await b.page.getByLabel('Secondary Present plus one').click(); await has(b.page, '#status', 'all sent'); await has(b.page, '.roomhead', 'Sent'); await b.page.locator('[data-ask]').waitFor({ state: 'hidden' });
   await has(c.page, '.rooms', 'Karim');
   await setRules(rules); await c.page.reload(); await has(c.page, '.team', 'Who is working');
   step('site works the same until the new rules are published');

@@ -157,6 +157,20 @@ progress { appearance: none; width: 100%; height: 10px; border: 0; border-radius
 .edit th, .edit td { padding: 5px; text-align: left; } .edit th { padding: 8px 5px; } .edit input { min-width: 104px; padding: 6px 10px; min-height: 42px; } .edit td:nth-child(2) input, .edit td:nth-child(3) input { min-width: 130px; } .edit input[data-seats], .edit td:nth-child(n+4) input { min-width: 158px; } .edit td input + input { margin-top: 4px; } .edit .lock input { border-color: #c98a00; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; } .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .pair span { grid-column: 1 / -1; font-weight: 600; }
 .savebar { position: sticky; bottom: 0; background: var(--ground); padding: 12px 0; }
+/* help requests */
+.helpbtn { justify-self: stretch; min-height: 54px; font-size: 1.15rem; background: var(--J); border-color: var(--J); color: #fff; } .helpbtn:hover { background: #b20f19; }
+.request { display: grid; gap: 8px; } .request p { overflow-wrap: anywhere; } .cardhead > b { font-size: 1.12rem; }
+.state { font-weight: 700; border-radius: 8px; padding: 8px 12px; background: var(--pale); } .state.bad { background: var(--red-soft); } .state.warn { background: var(--amber-soft); } .state.ok { background: var(--good-soft); } .state small { color: inherit; }
+.reply { background: var(--ground); border-radius: 8px; padding: 8px 12px; }
+.request .link { justify-self: start; }
+.desk .request { border-top: 1px solid var(--line); padding-top: 14px; } .desk.ringing { outline: 3px solid var(--J); } .desk .request.open { background: var(--amber-soft); border: 0; border-radius: 12px; padding: 14px; } .desk .request.open.urgent { background: var(--red-soft); }
+.replybox { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; max-width: 640px; } .desk details .request { margin-top: 10px; }
+.ask-form { display: grid; gap: 16px; } .ask-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } .ask-form legend { font-weight: 600; padding: 0 0 6px; }
+select { font: inherit; color: inherit; border: 1.5px solid var(--line); border-radius: 10px; background: var(--paper); min-height: 46px; padding: 8px 12px; width: 100%; }
+.kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kind { position: relative; } .kind input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; padding: 0; }
+.kind span { display: flex; align-items: center; min-height: 58px; border: 2px solid var(--line); border-radius: 12px; padding: 8px 12px; line-height: 1.25; background: var(--paper); cursor: pointer; }
+.kind input:checked + span { background: var(--blue); border-color: var(--blue); color: #fff; } .kind input:focus-visible + span { outline: 3px solid var(--yellow); outline-offset: 2px; }
+
 /* who is working */
 .cardhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .people { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 0 28px; }

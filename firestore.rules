@@ -52,6 +52,32 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
     }
 
+    // Help requests. A volunteer sees and can cancel only their own. The control room answers them.
+    match /events/{eventId}/help/{helpId} {
+      function onlyChanges(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys) && request.resource.data.stateAt == request.time;
+      }
+      allow get: if staff() && (resource == null || resource.data.uid == request.auth.uid || control());
+      allow list: if (staff() && resource.data.uid == request.auth.uid) || control();
+      allow create: if staff()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'room', 'roomName', 'kind', 'text', 'made', 'state', 'stateAt', 'by', 'replies'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 60
+        && request.resource.data.roomName is string && request.resource.data.roomName.size() <= 60
+        && request.resource.data.kind in ['questions', 'papers', 'people', 'teacher', 'medical', 'other']
+        && request.resource.data.text is string && request.resource.data.text.size() <= 300
+        && request.resource.data.made is number
+        && request.resource.data.state == 'open' && request.resource.data.by == '' && request.resource.data.replies.size() == 0
+        && request.resource.data.stateAt == request.time;
+      allow update: if (control() && onlyChanges(['state', 'stateAt', 'by', 'replies'])
+          && request.resource.data.state in ['seen', 'coming', 'resolved']
+          && request.resource.data.by is string && request.resource.data.by.size() <= 60
+          && request.resource.data.replies is list && request.resource.data.replies.size() <= 30)
+        || (staff() && resource.data.uid == request.auth.uid && onlyChanges(['state', 'stateAt'])
+          && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled');
+    }
+
     // Everything else, including private/codes, is closed. Nothing can be deleted from the site.
   }
 }

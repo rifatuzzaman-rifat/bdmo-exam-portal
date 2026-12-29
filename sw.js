@@ -1,9 +1,9 @@
 // VERSION is written by "npm run stamp". It changes whenever a site file changes,
 // which makes phones fetch the new files together.
-const VERSION = '19be961112';
-const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'help.js', 'styles.css', 'core.js', 'student.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'icon-192.png'];
+const VERSION = '7fb472461b';
+const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'help.js', 'styles.css', 'core.js', 'student.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'icon-192.png'];
 const FONTS = ['fonts/anek-bengali.woff2', 'fonts/anek-latin.woff2'];
-const STAFF = ['logo-mark.png', 'report.html', 'admin.html', 'report.js', 'admin.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
+const STAFF = ['help-desk.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
 const LATEST = ['data.json', 'config.js']; // can be edited on GitHub at any time, so ask the network first
 const APP = `bdmo-app-${VERSION}`, STAFF_CACHE = `bdmo-staff-${VERSION}`, DATA = 'bdmo-data';
 const fresh = (list) => list.map((u) => new Request(u, { cache: 'reload' }));
