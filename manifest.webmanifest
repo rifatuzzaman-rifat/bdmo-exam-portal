@@ -1,2 +1,3 @@
-{ "name": "BdMO exam portal", "short_name": "BdMO", "start_url": "./index.html", "scope": "./", "display": "standalone", "background_color": "#006cce", "theme_color": "#006cce",
-  "icons": [ { "src": "icon-192.png", "type": "image/png", "sizes": "192x192" }, { "src": "icon-512.png", "type": "image/png", "sizes": "512x512" } ] }
+{ "name": "BdMO exam portal", "short_name": "BdMO", "start_url": "./index.html", "scope": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#006cce",
+  "icons": [ { "src": "icon-192.png", "type": "image/png", "sizes": "192x192" }, { "src": "icon-512.png", "type": "image/png", "sizes": "512x512" }, { "src": "icon-768.png", "type": "image/png", "sizes": "768x768" },
+    { "src": "icon-round-768.png", "type": "image/png", "sizes": "768x768", "purpose": "maskable" } ] }

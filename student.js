@@ -1,5 +1,5 @@
 import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
-import { getPlan } from './plan.js';
+import { getPlan, lastPlan } from './plan.js';
 import { appear, pop, smooth } from './motion.js';
 
 const T = {
@@ -31,6 +31,7 @@ const read = (k) => { try { return localStorage.getItem(k); } catch { return nul
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
 let lang = read('bdmo.lang') === 'en' ? 'en' : 'bn';
+const last = lastPlan(); // only for the heading, until the plan is checked
 let plan = null, cat = null, shown = null, stale = false, ready = false, failed = false;
 const t = () => T[lang];
 const num = (s) => (lang === 'bn' ? toBanglaDigits(s) : String(s));
@@ -44,8 +45,8 @@ function render() {
   $('#lang').lang = lang === 'bn' ? 'en' : 'bn';
   $('#cats').innerHTML = CATS.map((c) =>
     `<label class="cat"><input type="radio" name="cat" value="${c}" ${c === cat ? 'checked' : ''}><span class="c-${c}">${catMark(c)}${catName(c)}</span></label>`).join('');
-  if (plan) {
-    const e = plan.event;
+  if (plan || last) {
+    const e = (plan || last).event;
     $('#event').innerHTML = `<p><b>${esc(pickText(e.name, e.nameBn))}</b></p><p>${esc(day(e.date, lang))}</p>`;
   }
   $('#event').hidden = failed && !plan;
@@ -118,8 +119,8 @@ async function loadPlan() {
 }
 
 try {
-  const last = JSON.parse(read('bdmo.last'));
-  if (CATS.includes(last?.cat) && Number.isInteger(last.roll)) { cat = last.cat; shown = { roll: last.roll }; $('#roll').value = last.roll; }
+  const was = JSON.parse(read('bdmo.last'));
+  if (CATS.includes(was?.cat) && Number.isInteger(was.roll)) { cat = was.cat; shown = { roll: was.roll }; $('#roll').value = was.roll; }
 } catch { /* nothing saved */ }
 render();
 loadPlan();

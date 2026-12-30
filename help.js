@@ -1,7 +1,7 @@
 // For volunteers who guide students to their rooms. The clock and the plan's exam times
 // choose the categories, so most of the time the volunteer only types a roll number.
 import { CATS, CAT_NAME, CAT_NAME_BN, catMark, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
-import { getPlan } from './plan.js';
+import { getPlan, lastPlan } from './plan.js';
 import { appear } from './motion.js';
 
 const T = {
@@ -30,7 +30,8 @@ const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k)
 const testAt = /^([01]\d|2[0-3]):[0-5]\d$/.exec(new URLSearchParams(location.search).get('at') || '')?.[0];
 
 let lang = store('bdmo.lang') === 'en' ? 'en' : 'bn';
-let plan = null, manual = null, autoWas = null, stale = false, ready = false, failed = false;
+let checked = false; // until the plan is checked, the last one shows the exams but gives no rooms
+let plan = lastPlan(), manual = null, autoWas = null, stale = false, ready = false, failed = false;
 const t = () => T[lang];
 const num = (n) => (lang === 'bn' ? toBanglaDigits(n) : String(n));
 const name = (c) => (lang === 'bn' ? CAT_NAME_BN : CAT_NAME)[c];
@@ -92,11 +93,11 @@ function draw() {
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t()[e.dataset.t];
   $('#lang').textContent = t().other;
   $('#lang').lang = lang === 'bn' ? 'en' : 'bn';
-  if (!plan) { if (failed) { $('#now').innerHTML = ''; $('#result').innerHTML = `<p class="banner bad">${t().fail}</p>`; } return; }
+  if (!plan || (failed && !checked)) { if (failed) { $('#now').innerHTML = ''; $('#result').innerHTML = `<p class="banner bad">${t().fail}</p>`; } return; }
   $('#offline').textContent = stale ? t().old : ready ? t().ready : '';
   const s = state();
   drawNow(s);
-  drawResult(s);
+  if (checked) drawResult(s);
 }
 
 $('#roll').addEventListener('input', () => { delete $('#roll').dataset.done; if (plan) draw(); });
@@ -111,7 +112,7 @@ $('#now').addEventListener('click', (e) => {
 });
 $('#lang').addEventListener('click', () => { lang = lang === 'bn' ? 'en' : 'bn'; store('bdmo.lang', lang); draw(); });
 
-const take = (x) => { ({ plan, stale } = x); failed = false; };
+const take = (x) => { ({ plan, stale } = x); checked = true; failed = false; };
 async function load() {
   try {
     take(await getPlan((x) => { take(x); draw(); }));
