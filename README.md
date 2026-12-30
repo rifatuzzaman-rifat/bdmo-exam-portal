@@ -160,6 +160,7 @@ npm run stamp        # after changing any site file, so phones pick up the updat
 npm test             # logic
 npm run test:rules   # access rules, needs Java 25
 npm run test:e2e     # whole site in Chromium with the Firebase emulators, needs Playwright
+npm run test:offline # what stays on the phone: no internet, a full phone, closing the page
 npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 ```
 `data.json` and `config.js` can be edited on GitHub without running anything.

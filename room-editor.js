@@ -56,6 +56,9 @@ export const freeze = (el, on, what) => el.querySelectorAll(what).forEach((x) =>
 
 export function roomEditor(el, store, { control = false } = {}) {
   let id = null, focusSeen = null, noteDraft = '';
+  // A note that is typed but not added yet survives closing the page.
+  const draftKey = () => `bdmo.note.${id}`;
+  const keepDraft = () => { try { if (noteDraft) localStorage.setItem(draftKey(), noteDraft); else localStorage.removeItem(draftKey()); } catch { /* storage full or blocked */ } };
   const seenOf = (key) => (store.room(id).f[key]?.h || []).map((h) => h.id);
   const who = (h) => `${esc(h.by || 'Unknown')}, ${timeOf(h.at)}`;
 
@@ -85,6 +88,7 @@ export function roomEditor(el, store, { control = false } = {}) {
     const state = !store.configured ? '' : store.isUnsent(id) ? '<span class="pill warn">Not sent yet</span>' : Object.keys(room.f).length || notes.length ? '<span class="pill ok">Sent</span>' : '';
     paint(el, `<div class="roomhead"><div><h2>Room ${esc(plan.name)}</h2><p class="quiet">${esc(plan.where)}</p></div>${state}<button data-close>Close</button></div>
       ${mine ? '' : `<p class="banner"><b>You can only look at this room.</b> ${holder ? `It is assigned to ${esc(holder.name)}.` : 'It is not assigned to anyone.'} The control room can assign it to you.</p>`}
+      ${store.unseen(id) ? '<p class="banner warn">You are offline. If somebody has already counted here, you cannot see it yet.</p>' : ''}
       ${cats.length ? '' : '<p class="banner warn">The seat plan has no category in this room.</p>'}
       ${cats.map((c) => {
         const row = calcRow(plan.cats[c], room, c), u = row.unaccounted;
@@ -123,7 +127,7 @@ export function roomEditor(el, store, { control = false } = {}) {
   });
   el.addEventListener('focusout', () => { focusSeen = null; });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.num) e.target.blur(); });
-  el.addEventListener('input', (e) => { if ('note' in e.target.dataset) noteDraft = e.target.value; });
+  el.addEventListener('input', (e) => { if ('note' in e.target.dataset) { noteDraft = e.target.value; keepDraft(); } });
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -138,10 +142,10 @@ export function roomEditor(el, store, { control = false } = {}) {
     } else if (b.dataset.pick) {
       store.setValue(id, b.dataset.pick, b.dataset.v === '' ? null : +b.dataset.v, seenOf(b.dataset.pick));
       draw();
-    } else if ('addnote' in b.dataset) { const t = noteDraft; noteDraft = ''; store.addNote(id, t); draw(); }
+    } else if ('addnote' in b.dataset) { const t = noteDraft; noteDraft = ''; store.addNote(id, t); keepDraft(); draw(); }
     else if ('close' in b.dataset) api.onClose?.();
   });
-  const api = { open(x) { if (x !== id) { id = x; noteDraft = ''; focusSeen = null; } draw(); }, draw, get id() { return id; }, onClose: null };
+  const api = { open(x) { if (x !== id) { id = x; noteDraft = ''; try { if (id) noteDraft = localStorage.getItem(draftKey()) || ''; } catch { /* blocked */ } focusSeen = null; } draw(); }, draw, get id() { return id; }, onClose: null };
   return api;
 }
 
@@ -172,18 +176,26 @@ export function roomPicker(el, store) {
   return draw;
 }
 
+// A number is saved when the cursor leaves its box. A phone that is locked or closed never gets there,
+// so save it as soon as the page goes out of sight.
+const saveTyped = () => { const a = document.activeElement; if (a?.matches?.('[data-num], [data-ci], [data-ci-by]')) a.dispatchEvent(new Event('change', { bubbles: true })); };
+addEventListener('pagehide', saveTyped);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveTyped(); });
+
 // The superadmin's message, until this person closes it. It buzzes once when it arrives.
-let buzzed = null;
+let buzzed = null, messageRead = null;
 function messageBanner(store) {
   const m = store.message;
-  if (!m || !store.open || localStorage.getItem('bdmo.msgSeen') === m.id) return '';
+  let read = messageRead;
+  try { read ||= localStorage.getItem('bdmo.msgSeen'); } catch { /* blocked */ }
+  if (!m || !store.open || read === m.id) return '';
   if (buzzed !== m.id) { buzzed = m.id; navigator.vibrate?.([300, 120, 300]); }
   return `<div class="banner message" role="alert"><p><b>${esc(m.text)}</b></p><p><small>${esc(m.by)}, ${timeOf(m.at)}</small></p><button data-seen="${esc(m.id)}">OK, I have read it</button></div>`;
 }
 document.addEventListener('click', (e) => {
   const id = e.target.dataset?.seen;
   if (e.target.dataset && 'roomsok' in e.target.dataset) current?.seenRooms();
-  if (id) { try { localStorage.setItem('bdmo.msgSeen', id); } catch { /* private mode */ } e.target.closest('.banner').remove(); }
+  if (id) { messageRead = id; try { localStorage.setItem('bdmo.msgSeen', id); } catch { /* private mode */ } e.target.closest('.banner').remove(); }
 });
 
 let alerts = '', current = null;
@@ -204,6 +216,7 @@ export function drawStatus(store) {
   const a = [];
   if (store.problem) a.push(`<p class="banner bad">${esc(store.problem)}</p>`);
   if (store.storageFailed) a.push('<p class="banner bad">This browser cannot save. Turn off private browsing or free some space, or your counts will be lost.</p>');
+  if (store.setupClash && store.open) a.push('<p class="banner bad"><b>This device shows a different seat plan than everyone else.</b> Open Rooms &amp; times and choose which plan to use.</p>');
   if (!store.configured) a.push('<p class="banner">Live sync is not set up yet. Counts stay on this device. Share them as a file.</p>');
   if (store.frozen && store.open) a.push(`<p class="banner warn"><b>Counts are locked by the superadmin.</b> You can read them but not change them.${n ? ' Counts that are not sent stay on this device, and send if the counts are reopened. Do not clear this browser.' : ''}</p>`);
   a.push(roomNews(store));
