@@ -2,6 +2,7 @@
 import { finds, esc, stamp } from './core.js';
 import { paint } from './room-editor.js';
 import { shortId } from './approve.js';
+import { examShown, examChips, timesOf } from './exams.js';
 
 export function assignDesk(el, store) {
   let error = '', busy = null, query = '';
@@ -15,26 +16,29 @@ export function assignDesk(el, store) {
     }
     const people = store.volunteers, rooms = store.setup.rooms, off = busy ? 'disabled' : '';
     const of = (id) => rooms.filter((r) => store.holder(r.id)?.uid === id);
-    const empty = rooms.filter((r) => !store.holder(r.id));
-    const list = rooms.filter((r) => finds([r.name, r.where, store.holder(r.id)?.name || ''], query));
+    // Assignments belong to the room, so one volunteer has it for every exam in that room.
+    const ex = examShown(store), whole = ex.v === 'all', inExam = (r) => whole || ex.cats.some((c) => r.cats[c]);
+    const here = rooms.filter(inExam), empty = here.filter((r) => !store.holder(r.id)), elsewhere = rooms.filter((r) => !inExam(r) && !store.holder(r.id)).length;
+    const list = (query.trim() ? rooms : here).filter((r) => finds([r.name, r.where, store.holder(r.id)?.name || ''], query));
     // A room that left the seat plan can still be somebody's. It must be possible to take it back.
     const stray = store.strayRooms;
-    const free = people.filter((p) => !of(p.id).length);
-    paint(el, `<div class="card"><div class="cardhead"><h2>Assign rooms</h2><span class="pill ${empty.length ? 'warn' : 'ok'}" data-live="assigned">${rooms.length - empty.length} of ${rooms.length} assigned</span></div>
+    const free = people.filter((p) => !of(p.id).some(inExam));
+    paint(el, `<div class="card"><div class="cardhead"><h2>Assign rooms</h2><span class="pill ${empty.length ? 'warn' : 'ok'}" data-live="assigned">${here.length - empty.length} of ${here.length} assigned</span></div>
+      ${examChips(ex)}${elsewhere ? `<p class="banner warn">${elsewhere} ${elsewhere === 1 ? 'room' : 'rooms'} of the other exam ${elsewhere === 1 ? 'has' : 'have'} nobody yet.</p>` : ''}
       <p class="quiet">Only the assigned volunteer can change a room. Other volunteers can only look at it. The control room can work in every room. The volunteer gets a message when a room is assigned or removed.</p>
       ${people.length ? '' : '<p class="banner warn">No volunteer is approved yet. They must sign in first.</p>'}${error ? `<p class="banner bad">${esc(error)}</p>` : ''}
       <input type="search" data-keep="assign.search" data-assign-search placeholder="Room, floor or volunteer" aria-label="Search rooms to assign" value="${esc(query)}">
       <ul class="assign">${list.map((r) => {
         const h = store.holder(r.id), gone = h && !people.some((p) => p.id === h.uid);
-        return `<li class="${h ? '' : 'none'}"><label><span><b>${esc(r.name)}</b> <small>${esc(r.where)}</small></span><select data-assign="${esc(r.id)}" aria-label="Volunteer for room ${esc(r.name)}" ${off}>
+        return `<li class="${h ? '' : 'none'}"><label><span><b>${esc(r.name)}</b> <small>${[r.where, ex.list.length > 1 ? timesOf(ex.list, Object.keys(r.cats)) : ''].filter(Boolean).map(esc).join(', ')}</small></span><select data-assign="${esc(r.id)}" aria-label="Volunteer for room ${esc(r.name)}" ${off}>
           <option value="">Nobody</option>${gone ? `<option value="${esc(h.uid)}" selected>${esc(h.name)} (not signed in)</option>` : ''}
           ${people.map((p) => { const n = of(p.id).length; return `<option value="${esc(p.id)}" ${h?.uid === p.id ? 'selected' : ''}>${esc(nameOf(p, people))}${n && h?.uid !== p.id ? `, ${n} ${n === 1 ? 'room' : 'rooms'}` : ''}</option>`; }).join('')}</select></label>
           ${busy?.has(r.id) ? '<small class="wait">Saving…</small>' : h ? `<small>By ${esc(h.by || 'Control room')}, ${stamp(h.at).slice(5)}</small>` : ''}</li>`;
       }).join('') || '<li>No room matches.</li>'}</ul></div>
-      <div class="card"><div class="cardhead"><h2>Volunteers</h2>${free.length ? `<span class="pill warn">${free.length} without a room</span>` : ''}</div>
+      <div class="card"><div class="cardhead"><h2>Volunteers</h2>${free.length ? `<span class="pill warn">${free.length} without a room${whole ? '' : ' in this exam'}</span>` : ''}</div>
         <ul class="people plain">${people.map((p) => { const mine = of(p.id); return `<li><b>${esc(nameOf(p, people))}</b><span class="row">${mine.map((r) => `<button data-unassign="${esc(r.id)}" aria-label="Remove room ${esc(r.name)} from ${esc(p.name)}" data-in="${esc(p.id)} ${esc(r.id)}" ${off} ${busy?.has(r.id) ? 'aria-busy="true"' : ''}>${esc(r.name)} ✕</button>`).join('') || '<span class="pill">No room</span>'}</span></li>`; }).join('') || '<li>Nobody yet.</li>'}</ul>
         ${stray.length ? `<div class="banner warn"><p><b>Still assigned, but not in the seat plan now.</b> Remove these, so the volunteers do not look for them.</p><div class="row">${stray.map((id) => `<button data-unassign="${esc(id)}" ${off}>${esc(id)}, ${esc(store.holder(id).name)} ✕</button>`).join('')}</div></div>` : ''}
-        ${rooms.length - empty.length ? `<button data-unassign-all ${off}>Remove all assignments</button>` : ''}</div>`);
+        ${here.length - empty.length ? `<button data-unassign-all ${off}>Remove all assignments${whole ? '' : ' of this exam'}</button>` : ''}</div>`);
   }
   async function run(list) {
     busy = new Set(list.map(([id]) => id)); error = ''; draw();
@@ -55,7 +59,10 @@ export function assignDesk(el, store) {
     if (!b) return;
     const id = b.dataset.unassign;
     if (id && confirm(`Remove room ${roomName(id)} from ${store.holder(id)?.name}?`)) run([[id, null]]);
-    if ('unassignAll' in b.dataset && confirm('Remove every assignment? Volunteers can then only look at the rooms.')) run(store.setup.rooms.filter((r) => store.holder(r.id)).map((r) => [r.id, null]));
+    if ('unassignAll' in b.dataset) {
+      const ex = examShown(store), list = store.setup.rooms.filter((r) => store.holder(r.id) && (ex.v === 'all' || ex.cats.some((c) => r.cats[c])));
+      if (confirm(`Remove the volunteers from ${list.length} ${list.length === 1 ? 'room' : 'rooms'}${ex.v === 'all' ? '' : ' of this exam'}? They can then only look at ${list.length === 1 ? 'it' : 'them'}.`)) run(list.map((r) => [r.id, null]));
+    }
   });
   return draw;
 }

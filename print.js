@@ -1,6 +1,8 @@
 // Builds print pages. "Save as PDF" in the phone or computer print screen makes the PDF.
-import { CATS, CAT_NAME, FIELD_NAME, finalReport, reportLines, day, summarize, checkIns, CHECK_STATE, rollsLabel, esc, stamp } from './core.js';
+import { CATS, CAT_NAME, FIELD_NAME, finalReport, reportLines, day, clock, summarize, checkIns, CHECK_STATE, rollsLabel, esc, stamp } from './core.js';
 
+// Says on the paper which exam it is, when it is not the whole day.
+const only = (setup, cats) => (cats === CATS ? '' : `<p><b>Only the ${clock(setup.times[cats[0]].start, 'en')} exam: ${cats.map((c) => CAT_NAME[c]).join(', ')}</b></p>`);
 const n = (v) => (v === null ? '' : v);
 const s = (v) => (v === null ? '' : v > 0 ? `+${v}` : v);
 const head = (setup, title) => `<header><img src="logo.png" alt=""><div><b>${esc(setup.event.name)}</b><br>${esc(setup.event.venue)}<br>${esc(setup.event.date)}</div><div class="r"><b>${title}</b><br>Printed ${stamp(Date.now())}</div></header>
@@ -10,34 +12,34 @@ const signs = (names) => `<div class="signs">${names.map((x) => `<div><span></sp
 
 const off = (d) => (d ? ` <b>(${s(d)})</b>` : ''); // difference from the volunteer's number
 
-function sheet(setup, r, unsent, checks) {
-  return `<article>${head(setup, 'Room sheet')}<h1>Room ${esc(r.name)}</h1><p>${esc(r.where)}</p>
+function sheet(setup, r, unsent, checks, cats) {
+  return `<article>${head(setup, 'Room sheet')}<h1>Room ${esc(r.name)}</h1><p>${esc(r.where)}</p>${only(setup, cats)}
     ${r.conflicts.length ? `<p class="flag">UNRESOLVED COUNTS. The newest value is shown.<br>${clashText(r)}</p>` : ''}
     ${unsent ? '<p class="flag">These counts had not reached the control room when this was printed.</p>' : ''}
     <table class="tall"><thead><tr><th>Category</th><th>Rolls</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
     <tbody>${r.rows.map((x) => `<tr><td>${CAT_NAME[x.cat]}</td><td>${esc(rollsLabel(r.cats[x.cat]?.rolls))}</td><td>${n(x.seats)}</td><td>${n(x.sent)}</td><td>${n(x.returned)}</td><td>${n(x.present)}</td><td>${n(x.used)}</td><td>${s(x.unaccounted)}</td></tr>`).join('')}</tbody></table>
     <p><small>Used = Sent − Returned. Unaccounted = Sent − Returned − Present.</small></p>
     <h2>Answer scripts received by the control room</h2><table><thead><tr><th>Category</th><th>Scripts</th><th>Brought by</th><th>Received by</th></tr></thead><tbody>
-    ${checks.filter((u) => u.room.id === r.id).flatMap((u) => u.rows.map((x) => `<tr><td>${CAT_NAME[x.cat]}</td><td>${n(x.got)}${off(x.diff)}</td><td>${esc(x.broughtBy)}</td><td>${esc(u.receivers.join(', '))}</td></tr>`)).join('')}</tbody></table>
+    ${checks.filter((u) => u.room.id === r.id).flatMap((u) => u.rows.filter((x) => cats.includes(x.cat)).map((x) => `<tr><td>${CAT_NAME[x.cat]}</td><td>${n(x.got)}${off(x.diff)}</td><td>${esc(x.broughtBy)}</td><td>${esc(u.receivers.join(', '))}</td></tr>`)).join('')}</tbody></table>
     <h2>Notes</h2>${r.notes.map((x) => `<p>${esc(x.t)} <small>(${esc(x.by)}, ${stamp(x.at)})</small></p>`).join('') || '<div class="lines"></div>'}
     ${signs(['Room invigilator', 'Volunteer', 'Control room'])}</article>`;
 }
 
-export function roomSheets(setup, counts, ids, isUnsent = () => false) {
+export function roomSheets(setup, counts, ids, isUnsent = () => false, cats = CATS) {
   const checks = checkIns(setup, counts);
-  return summarize(setup, counts).rooms.filter((r) => !ids || ids.includes(r.id)).map((r) => sheet(setup, r, isUnsent(r.id), checks)).join('');
+  return summarize(setup, counts, cats).rooms.filter((r) => !ids || ids.includes(r.id)).map((r) => sheet(setup, r, isUnsent(r.id), checks, cats)).join('');
 }
 
-export function summaryPages(setup, counts, { onlyMismatched = false } = {}) {
-  const sum = summarize(setup, counts);
+export function summaryPages(setup, counts, { onlyMismatched = false, cats = CATS } = {}) {
+  const sum = summarize(setup, counts, cats);
   const rooms = onlyMismatched ? sum.rooms.filter((r) => r.mismatch || r.conflicts.length) : sum.rooms;
   const totals = (name, t) => `<tr><td>${name}</td><td>${t.seats}</td><td>${t.sent}</td><td>${t.returned}</td><td>${t.present}</td><td>${t.used}</td><td>${t.unaccounted}</td><td>${t.incomplete}</td></tr>`;
-  return `<article>${head(setup, onlyMismatched ? 'Mismatched rooms' : 'Summary of all rooms')}
+  return `<article>${head(setup, onlyMismatched ? 'Mismatched rooms' : 'Summary of all rooms')}${only(setup, cats)}
     ${sum.conflicts ? `<p class="flag">WARNING: ${sum.conflicts} ${sum.conflicts === 1 ? 'count is' : 'counts are'} still in conflict. The newest value is shown until the control room chooses.</p>` : ''}
     ${sum.total.incomplete ? `<p class="flag">Not final: ${sum.total.incomplete} room and category ${sum.total.incomplete === 1 ? 'entry is' : 'entries are'} incomplete.</p>` : ''}
-    <h2>Totals${onlyMismatched ? ' for all rooms' : ''}</h2>
+    <h2>Totals${onlyMismatched ? ` for all rooms${cats === CATS ? '' : ' of this exam'}` : ''}</h2>
     <table><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Incomplete</th></tr></thead>
-    <tbody>${CATS.map((c) => totals(CAT_NAME[c], sum.byCat[c])).join('')}${totals('<b>All</b>', sum.total)}</tbody></table>
+    <tbody>${cats.map((c) => totals(CAT_NAME[c], sum.byCat[c])).join('')}${totals('<b>All</b>', sum.total)}</tbody></table>
     <p><small>Unaccounted adds the size of every room's difference, so +2 in one room does not hide −2 in another.</small></p>
     <h2>${onlyMismatched ? 'Rooms with a mismatch or conflict' : 'Rooms'}</h2>
     ${rooms.length ? `<table><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Notes and conflicts</th></tr></thead><tbody>
@@ -61,9 +63,9 @@ export function finalPage(setup, counts, help, helpKnown = true) {
 }
 
 // Answer scripts handed to the control room, compared with the students the volunteers counted.
-export function checkPages(setup, counts) {
-  const units = checkIns(setup, counts).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)), num = (...st) => units.filter((u) => st.includes(u.state)).length;
-  return `<article>${head(setup, 'Handover: answer scripts')}
+export function checkPages(setup, counts, cats = CATS) {
+  const units = checkIns(setup, counts).filter((u) => u.rows.some((x) => cats.includes(x.cat))).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)), num = (...st) => units.filter((u) => st.includes(u.state)).length;
+  return `<article>${head(setup, 'Handover: answer scripts')}${only(setup, cats)}
     <p><b>${num('ok')}</b> match, <b>${num('bad')}</b> do not match, <b>${num('part', 'novol')}</b> not finished, <b>${num('waiting')}</b> not received.</p>
     <table><thead><tr><th>Room</th><th>Category</th><th>Present (volunteer)</th><th>Scripts received</th><th>Difference</th><th>Result</th><th>Brought by</th><th>Received by</th></tr></thead><tbody>
     ${units.map((u) => u.rows.map((x, i) => `<tr class="${u.state === 'bad' ? 'hot' : ''}"><td>${i ? '' : esc(u.room.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.said)}</td><td>${n(x.got)}</td><td>${s(x.diff)}</td><td>${i ? '' : CHECK_STATE[u.state]}</td><td>${esc(x.broughtBy)}</td><td>${i ? '' : `${esc(u.receivers.join(', '))}${u.at ? `<br><small>${stamp(u.at)}</small>` : ''}`}</td></tr>`).join('')).join('')}</tbody></table>
