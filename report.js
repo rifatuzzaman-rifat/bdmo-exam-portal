@@ -1,6 +1,6 @@
 import { createStore } from './sync.js';
-import { allRooms, esc } from './core.js';
-import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
+import { allRooms, reminders, clock, esc } from './core.js';
+import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, examNow } from './room-editor.js';
 import { askHelp } from './help-desk.js';
 import { appear } from './motion.js';
 import { roomSheets, printPages } from './print.js';
@@ -26,6 +26,32 @@ function drawFiles() {
     ${results.map((r) => `<p class="banner ${r.ok ? '' : 'bad'}">${esc(r.text)}</p>`).join('')}</div>`);
 }
 
+// ----- reminders -----
+// The phone buzzes and never makes a sound, because an exam is going on.
+let reminded = [], buzzedFor = '';
+try { reminded = JSON.parse(localStorage.getItem('bdmo.reminded')) || []; } catch { /* blocked */ }
+function remind() {
+  if (!store.open || store.frozen) return '';
+  const ids = store.limited ? store.setup.rooms.filter((r) => store.canEdit(r.id)).map((r) => r.id) : editor.id ? [editor.id] : [];
+  const list = reminders(store.setup, store.counts, ids, examNow(store.setup)).map((x) => ({ ...x, key: [store.setup.event.id, x.kind, x.start, ...x.rooms.map((r) => r.id)].join(' ') }))
+    .filter((x) => x.kind === 'count' || !reminded.includes(x.key)); // counting stays on the screen until it is done
+  const now = list.map((x) => `${x.kind} ${x.start}`).join(), fresh = list.some((x) => !buzzedFor.includes(`${x.kind} ${x.start}`));
+  if (fresh && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 150, 400, 150, 400]);
+  buzzedFor = now;
+  return list.map((x) => {
+    const names = x.rooms.map((r) => `<a href="#${encodeURIComponent(r.id)}">${esc(r.name)}</a>`).join(', '), exam = `${clock(x.start, 'en')} exam`;
+    return x.kind === 'count' ? `<div class="banner remind" role="status"><p><b>Time to count, ${exam}: ${names}</b></p><p>Fill in Returned and Present. Take the extra question papers to the control room.</p></div>`
+      : `<div class="banner remind" role="status"><p><b>The ${exam} has ended: ${names}</b></p><p>Take the answer scripts to the control room.</p><button data-reminded="${esc(x.key)}">Done</button></div>`;
+  }).join('');
+}
+$('#alerts').addEventListener('click', (e) => {
+  const key = e.target.dataset.reminded;
+  if (!key) return;
+  reminded = [...reminded, key].slice(-40);
+  try { localStorage.setItem('bdmo.reminded', JSON.stringify(reminded)); } catch { /* storage full or blocked */ }
+  draw();
+});
+
 function route() {
   let id = '';
   try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* bad link */ }
@@ -36,7 +62,7 @@ function route() {
 const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
-  drawStatus(store); drawJoin(); drawHelp(); route();
+  drawJoin(); drawHelp(); route(); drawStatus(store, remind());
   if (!store.open) $('dialog#ask').close();
   $('#rooms').hidden = !store.open || !!editor.id;
   if (!$('#rooms').hidden) drawRooms();
@@ -47,6 +73,8 @@ const draw = redraw(() => {
 });
 
 store.subscribe(draw);
+setInterval(() => { if (!document.hidden) draw(); }, 20000); // reminders come on time
+addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });
 addEventListener('hashchange', () => { results = []; draw(); scrollTo(0, 0); });
 $('#files').addEventListener('click', (e) => {
   const what = e.target.dataset.do;

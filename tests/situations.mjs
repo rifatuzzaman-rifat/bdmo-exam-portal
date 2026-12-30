@@ -46,6 +46,7 @@ async function person(role, rooms = []) {
   return { ctx, page, id, name, open, stored, said };
 }
 async function test(name, f) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const all = [], who = async (...a) => { const p = await person(...a); all.push(p); return p; };
   try { await f(who); console.log('ok -', name); } catch (e) { failed++; console.log('FAILED -', name, '\n  ', String(e.message).split('\n').slice(0, 4).join('\n   ')); }
   for (const p of all) await p.ctx.close();
@@ -92,6 +93,21 @@ await test('a number that somebody else corrected is not put back by a phone tha
 });
 await test('a room that left the seat plan can be taken back from the volunteer', async (who) => {
   const v = await who('volunteer', ['old-room']), c = await who('control'); await has(v.page, '#alerts', 'not in the seat plan'); await c.page.click('[data-tab=assign]'); await c.page.click('[data-unassign="old-room"]'); await v.page.locator('#alerts', { hasText: 'not in the seat plan' }).waitFor({ state: 'detached' });
+});
+await test('a volunteer is reminded to count and then to bring the scripts', async (who) => {
+  const { page, open } = await who('volunteer', ['s-401', 's-302']); const at = (t) => page.goto(`${base}/report.html?at=${t}`).then(() => has(page, '#status', 'Live'));
+  await at('10:10'); await pause(600); assert.equal(await page.locator('.remind').count(), 0); await at('10:25'); await has(page, '.remind', 'Time to count, 10:00 AM exam: S 401'); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/remind.png` });
+  await page.click('.remind a'); await field(page, 'Primary Present').waitFor(); for (const c of ['Primary', 'Secondary']) for (const [f, v] of [['Returned', '4'], ['Present', '30']]) { await field(page, `${c} ${f}`).fill(v); await field(page, `${c} ${f}`).blur(); }
+  await page.locator('.remind').waitFor({ state: 'detached' }); await at('11:02'); await has(page, '.remind', 'has ended: S 401'); await page.click('[data-reminded]'); await page.locator('.remind').waitFor({ state: 'detached' }); await at('11:05'); await pause(600); assert.equal(await page.locator('.remind').count(), 0);
+});
+await test('the control room sees the exam that is running, and sends the final report', async (who) => {
+  const { page } = await who('control'); await page.addInitScript(() => { navigator.share = async (x) => { window.shared = x.text; }; window.print = () => { window.printed = document.querySelector('#print').innerText; }; });
+  await page.goto(`${base}/admin.html?at=10:40`); await has(page, '#live [data-exam][aria-pressed=true]', '10:00 AM Primary, Secondary'); await has(page, '#live .banner', 'Not counted yet, 10:00 AM exam'); assert.equal(await page.locator('#live .rooms td', { hasText: 'Junior' }).count(), 0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/exam.png` });
+  await page.click('[data-exam=all]'); await has(page, '#live .rooms td', 'Junior'); await page.click('.exams .link'); await page.locator('#live .rooms td', { hasText: 'Junior' }).first().waitFor({ state: 'detached' }); await page.goto(`${base}/admin.html?at=14:01`); await has(page, '#live [data-exam][aria-pressed=true]', '2:00 PM Junior');
+  await page.setViewportSize({ width: 390, height: 844 }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'scrolls sideways'); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/exam-phone.png` });
+  await page.click('[data-tab=files]'); await page.click('[data-do=sendreport]'); await page.waitForFunction(() => /NOT FINAL/.test(window.shared)); await page.click('[data-do=p-final]'); await page.waitForFunction(() => /students present[\s\S]*Question papers that do not match/i.test(window.printed));
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 794, height: 1123 }); await page.emulateMedia({ media: 'print' }); await page.screenshot({ path: `${process.env.SHOTS}/final.png` }); }
 });
 await browser.close(); await env.cleanup(); server.close();
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');

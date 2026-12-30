@@ -212,6 +212,10 @@ select { font: inherit; color: inherit; border: 1.5px solid var(--line); border-
 
 noscript .banner { margin: 16px; }
 
+/* which exam, and reminders */
+.exams { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; } .exams, .exams .chips { min-width: 0; } .exams .chips { flex-wrap: wrap; } .exams .chips button { white-space: normal; }
+.remind { background: var(--yellow); color: #3a2600; } .remind a { color: inherit; }
+
 /* waiting */
 [aria-busy=true]::before, .wait::before, .pill.busy::before { content: ""; display: inline-block; flex: none; width: 1em; height: 1em; border: .16em solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite; }
 .wait { display: flex; align-items: center; gap: .5em; } #loading { justify-content: center; } .pill:empty { visibility: hidden; } .pill.busy::before { width: .8em; height: .8em; margin-right: .5em; vertical-align: -.06em; }
@@ -249,6 +253,7 @@ button[aria-busy=true]:disabled { opacity: .85; }
   #print header { display: flex; justify-content: space-between; border-bottom: 1.5pt solid #000; padding-bottom: 6pt; margin-bottom: 10pt; } #print .r { text-align: right; margin-left: auto; } #print header img { height: 44pt; width: auto; margin-right: 12pt; }
   #print h1 { font-size: 20pt; } #print h2 { font-size: 12pt; margin: 12pt 0 4pt; } #print small { color: #333; }
   #print table { width: 100%; border-collapse: collapse; margin: 8pt 0; } #print th, #print td { border: .75pt solid #000; padding: 4pt 5pt; text-align: left; vertical-align: top; } #print thead { display: table-header-group; } #print tr { break-inside: avoid; }
+  #print ul { margin: 0; padding-left: 14pt; } #print .final .signs { margin-top: 30pt; }
   #print .tall td { height: 26pt; } #print .hot td { font-weight: 700; }
   #print .flag { border: 1.5pt solid #000; padding: 5pt 8pt; margin: 6pt 0; font-weight: 700; }
   #print .lines { height: 70pt; border: .75pt solid #000; }

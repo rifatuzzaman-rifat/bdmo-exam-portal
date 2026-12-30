@@ -1,6 +1,6 @@
 // Handover: the control room counts each room's answer scripts when they arrive, and compares with the students present.
-import { finds, CATS, CAT_NAME, catMark, MAX_COUNT, checkId, checkIns, isConflict, regValue, dhakaNow, clock, esc, toLatinDigits } from './core.js';
-import { $, paint, timeOf, freeze } from './room-editor.js';
+import { finds, CATS, CAT_NAME, catMark, MAX_COUNT, checkId, checkIns, isConflict, regValue, startedLast, clock, esc, toLatinDigits } from './core.js';
+import { $, paint, timeOf, freeze, examNow } from './room-editor.js';
 
 const STATE = { waiting: ['', 'Waiting'], part: ['warn', 'Not finished'], bad: ['bad', 'Does not match'], novol: ['warn', 'No volunteer count'], ok: ['ok', 'Matches'] };
 const FILTERS = { all: ['All', () => true], waiting: ['Waiting', (u) => u.state === 'waiting'], bad: ['Do not match', (u) => u.state === 'bad'], part: ['Not finished', (u) => u.state === 'part' || u.state === 'novol'], ok: ['Match', (u) => u.state === 'ok'] };
@@ -12,9 +12,8 @@ export function checkIn(el, store) {
   // Follow the clock: the last exam that has started. A choice made by hand lasts until the clock
   // moves on, and nothing changes while a room is open.
   function now(units) {
-    const starts = [...new Set(units.map((u) => u.start))].sort(), t = dhakaNow();
-    const hm = `${String(Math.floor(t.at / 60)).padStart(2, '0')}:${String(t.at % 60).padStart(2, '0')}`;
-    const auto = (t.date === store.setup.event.date && starts.filter((x) => x && x <= hm).at(-1)) || starts[0];
+    const starts = [...new Set(units.map((u) => u.start))].sort();
+    const auto = startedLast(starts, store.setup.event.date, examNow(store.setup));
     if (pick && (!starts.includes(pick.start) || (!openRoom && pick.auto !== auto))) pick = null;
     return { starts, auto, start: pick?.start ?? auto };
   }

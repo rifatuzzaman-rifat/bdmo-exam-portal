@@ -178,13 +178,14 @@ export function checkIns(setup, counts) {
   return out;
 }
 
-export function summarize(setup, counts) {
+// With "cats", only the rooms and categories of one exam.
+export function summarize(setup, counts, cats = CATS) {
   const blank = () => ({ seats: 0, sent: 0, returned: 0, present: 0, used: 0, unaccounted: 0, incomplete: 0 });
   const byCat = Object.fromEntries(CATS.map((c) => [c, blank()]));
   const total = blank();
   const rooms = allRooms(setup, counts).map((r) => {
     const room = counts?.[r.id];
-    const rows = roomCats(r, room, counts?.[checkId(r.id)]).map((c) => calcRow(r.cats[c], room, c));
+    const rows = roomCats(r, room, counts?.[checkId(r.id)]).filter((c) => cats.includes(c)).map((c) => calcRow(r.cats[c], room, c));
     for (const row of rows) {
       for (const t of [byCat[row.cat], total]) {
         for (const f of ['seats', 'sent', 'returned', 'present', 'used']) t[f] += row[f] ?? 0;
@@ -195,12 +196,12 @@ export function summarize(setup, counts) {
     const heads = Object.values(room?.f || {}).flatMap((x) => x.h);
     const last = [...heads, ...notesOf(room)].reduce((m, x) => (!m || x.at > m.at ? x : m), null);
     return {
-      ...r, rows, conflicts: conflictsIn(room), notes: notesOf(room), last,
-      started: roomHasData(room),
+      ...r, rows, conflicts: conflictsIn(room).filter((c) => cats.includes(c.cat)), notes: notesOf(room), last,
+      started: cats === CATS ? roomHasData(room) : rows.some((x) => catHasNumbers(room, x.cat)),
       complete: rows.length > 0 && rows.every((x) => x.unaccounted !== null),
       mismatch: rows.reduce((t, x) => t + Math.abs(x.unaccounted ?? 0), 0),
     };
-  });
+  }).filter((r) => cats === CATS || r.rows.length);
   return { rooms, byCat, total, conflicts: rooms.reduce((t, r) => t + r.conflicts.length, 0) };
 }
 
@@ -381,6 +382,25 @@ export function dhakaNow(ms = Date.now()) {
   return { date: d.slice(0, 10), at: minutes(d.slice(11, 16)) };
 }
 
+// The last exam that has started, for people who count. On another day, the first one.
+export const startedLast = (starts, date, now = dhakaNow()) =>
+  (now.date === date && starts.filter((x) => x && minutes(x) <= now.at).sort().at(-1)) || [...starts].sort()[0];
+
+// What a volunteer should do now: count 20 minutes after the start, bring the scripts after the end.
+// A room leaves the first list by itself when Returned and Present are filled in.
+export function reminders(setup, counts, roomIds, now = dhakaNow(), after = 20) {
+  if (now.date !== setup.event.date) return [];
+  const out = [];
+  for (const s of sessionsOf(setup)) {
+    const rooms = setup.rooms.filter((r) => roomIds.includes(r.id) && s.cats.some((c) => r.cats[c])), end = s.end ? minutes(s.end) : null;
+    if (!rooms.length || now.at < s.at + after || now.at > (end ?? s.at + 60) + 120) continue;
+    const left = rooms.filter((r) => s.cats.some((c) => { if (!r.cats[c]) return false; const x = calcRow(r.cats[c], counts?.[r.id], c); return x.returned === null || x.present === null; }));
+    if (left.length) out.push({ kind: 'count', start: s.start, rooms: left });
+    if (end !== null && now.at >= end) out.push({ kind: 'end', start: s.start, rooms });
+  }
+  return out;
+}
+
 // A session stays until its exam ends, because late students still come, or until the next
 // one starts if that is sooner. A plan with no end time is taken as a one-hour exam.
 export function sessionNow(plan, now = dhakaNow()) {
@@ -458,6 +478,44 @@ export const stamp = (ms) => {
   const d = new Date(ms), p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
+
+// Everything the final report says, for the printed page and for the text to send.
+export function finalReport(setup, counts, help = []) {
+  const sum = summarize(setup, counts), units = checkIns(setup, counts);
+  const line = (name, rows, checks) => {
+    const known = rows.filter((x) => x.seats !== null && x.present !== null), add = (list, f) => list.reduce((t, x) => t + (x[f] ?? 0), 0);
+    const seats = add(known, 'seats'), here = add(known, 'present');
+    return { name, seats: add(rows, 'seats'), present: add(rows, 'present'), absent: known.length ? Math.max(0, seats - here) : null, rate: seats ? Math.round((here / seats) * 100) : null, partial: known.length < rows.length,
+      used: add(rows, 'used'), unaccounted: rows.reduce((t, x) => t + Math.abs(x.unaccounted ?? 0), 0), scripts: add(checks, 'got') };
+  };
+  const all = sum.rooms.flatMap((r) => r.rows), got = units.flatMap((u) => u.rows);
+  const cats = CATS.filter((c) => all.some((x) => x.cat === c)).map((c) => line(CAT_NAME[c], all.filter((x) => x.cat === c), got.filter((x) => x.cat === c)));
+  const left = [
+    [sum.conflicts, 'count in conflict', 'counts in conflict'], [sum.total.incomplete, 'category not counted', 'categories not counted'],
+    [got.filter((x) => x.got === null).length, 'script count missing', 'script counts missing'],
+    [help.filter((x) => ['open', 'seen', 'coming'].includes(x.state)).length, 'help request open', 'help requests open'],
+  ].filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const papers = sum.rooms.flatMap((r) => r.rows.filter((x) => x.unaccounted).map((x) => ({ room: r.name, cat: CAT_NAME[x.cat], diff: x.unaccounted })));
+  const scripts = units.flatMap((u) => u.rows.filter((x) => x.diff).map((x) => ({ room: u.room.name, cat: CAT_NAME[x.cat], diff: x.diff, present: x.said, got: x.got })));
+  const asked = help.filter((x) => !['cancelled', 'unsent'].includes(x.state));
+  return {
+    rooms: sum.rooms.length, cats, total: line('All', all, got), left, papers, scripts,
+    help: Object.keys(HELP_KINDS).map((k) => ({ kind: k, name: HELP_KINDS[k], n: asked.filter((x) => x.kind === k).length, rooms: [...new Set(asked.filter((x) => x.kind === k).map((x) => x.roomName).filter(Boolean))] })).filter((x) => x.n),
+    notes: sum.rooms.flatMap((r) => r.notes.map((n) => ({ room: r.name, t: n.t, by: n.by }))),
+  };
+}
+const paperText = (x) => `${Math.abs(x.diff)} ${Math.abs(x.diff) === 1 ? 'paper' : 'papers'} ${x.diff > 0 ? 'missing' : 'too many'}`;
+const scriptText = (x) => `${Math.abs(x.diff)} ${Math.abs(x.diff) === 1 ? 'script' : 'scripts'} ${x.diff < 0 ? 'missing' : 'too many'} (${x.present} present, ${x.got} received)`;
+export const reportLines = (f) => ({ papers: f.papers.map((x) => `Room ${x.room}, ${x.cat}: ${paperText(x)}`), scripts: f.scripts.map((x) => `Room ${x.room}, ${x.cat}: ${scriptText(x)}`), help: f.help.map((x) => `${x.name}: ${x.n}${x.rooms.length ? ` (${x.rooms.join(', ')})` : ''}`) });
+// A share of the seats is only true when every room has both numbers.
+const share = (x) => (x.partial || x.rate === null ? '' : ` of ${x.seats} (${x.rate}%)`);
+// Short enough for a chat. Notes stay on the printed page, because people may write anything there.
+export function reportText(setup, counts, help) {
+  const f = finalReport(setup, counts, help), l = reportLines(f), t = f.total, part = (title, list) => (list.length ? ['', title, ...list.map((x) => `- ${x}`)] : []);
+  return [setup.event.name, [day(setup.event.date, 'en'), setup.event.venue].filter(Boolean).join(', '), f.left.length ? `NOT FINAL: ${f.left.join(', ')}` : 'FINAL REPORT', '',
+    `Present: ${t.present}${share(t)}`, ...f.cats.map((c) => `- ${c.name}: ${c.present}${share(c)}`), `Rooms: ${f.rooms}`, `Answer scripts received: ${t.scripts}`,
+    ...(f.papers.length ? part('Question papers', l.papers) : ['Question papers: no difference found']), ...part('Answer scripts', l.scripts), ...part('Help requests', l.help)].join('\n');
+}
 
 export function masterCsv(setup, counts) {
   const sum = summarize(setup, counts);

@@ -1,5 +1,5 @@
 // Builds print pages. "Save as PDF" in the phone or computer print screen makes the PDF.
-import { CATS, CAT_NAME, FIELD_NAME, summarize, checkIns, CHECK_STATE, rollsLabel, esc, stamp } from './core.js';
+import { CATS, CAT_NAME, FIELD_NAME, finalReport, reportLines, day, summarize, checkIns, CHECK_STATE, rollsLabel, esc, stamp } from './core.js';
 
 const n = (v) => (v === null ? '' : v);
 const s = (v) => (v === null ? '' : v > 0 ? `+${v}` : v);
@@ -43,6 +43,20 @@ export function summaryPages(setup, counts, { onlyMismatched = false } = {}) {
     ${rooms.length ? `<table><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Notes and conflicts</th></tr></thead><tbody>
     ${rooms.map((r) => r.rows.map((x, i) => `<tr class="${x.unaccounted || x.conflict ? 'hot' : ''}"><td>${i ? '' : esc(r.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.seats)}</td><td>${n(x.sent)}</td><td>${n(x.returned)}</td><td>${n(x.present)}</td><td>${n(x.used)}</td><td>${s(x.unaccounted)}</td><td>${i ? '' : [clashText(r), ...r.notes.map((y) => `${esc(y.t)} (${esc(y.by)})`)].filter(Boolean).join('<br>')}</td></tr>`).join('')).join('')}
     </tbody></table>` : '<p>None.</p>'}
+    ${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>`;
+}
+
+// One page for the academic team: attendance, papers, scripts and problems.
+export function finalPage(setup, counts, help, helpKnown = true) {
+  const f = finalReport(setup, counts, help), l = reportLines(f), list = (a, none) => (a.length ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p>${none}</p>`);
+  const row = (x) => `<tr><td>${x.name}</td><td>${x.seats}</td><td>${x.present}</td><td>${n(x.absent)}${x.partial && x.absent !== null ? '*' : ''}</td><td>${x.rate === null ? '' : `${x.rate}%${x.partial ? '*' : ''}`}</td><td>${x.used}</td><td>${x.unaccounted}</td><td>${x.scripts}</td></tr>`;
+  return `<article class="final">${head(setup, 'Final report')}<h1>${f.total.present} students present</h1><p>${esc(day(setup.event.date, 'en'))}, ${f.rooms} rooms</p>
+    ${f.left.length ? `<p class="flag">NOT FINAL: ${f.left.join(', ')}.</p>` : ''}
+    <table><thead><tr><th>Category</th><th>Seats</th><th>Present</th><th>Absent</th><th>Attendance</th><th>Papers used</th><th>Papers unaccounted</th><th>Scripts received</th></tr></thead><tbody>${f.cats.map(row).join('')}${row({ ...f.total, name: '<b>All</b>' })}</tbody></table>
+    ${f.total.partial ? '<p><small>* Only from rooms where both Seats and Present are filled in.</small></p>' : ''}
+    <h2>Question papers that do not match</h2>${list(l.papers, 'None found.')}<h2>Answer scripts that do not match</h2>${list(l.scripts, 'None found.')}
+    <h2>Help requests</h2>${helpKnown ? list(l.help, 'None.') : '<p>Not known. This device could not read them.</p>'}
+    ${f.notes.length ? `<h2>Notes from the rooms</h2>${list(f.notes.map((x) => `Room ${x.room}: ${x.t} (${x.by})`))}` : ''}
     ${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>`;
 }
 
