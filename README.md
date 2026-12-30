@@ -81,6 +81,17 @@ The room report and the control room show nothing until a person is let in. The 
 - The limits are in `firestore.rules`, so they hold even if somebody changes the page.
 - When updating from an earlier version, put the website online first and publish the rules after it. Older pages cannot sign in with the new rules.
 
+## Assigning rooms
+Under **Assign rooms**, the control room or a superadmin gives each room to one volunteer. A volunteer can have several rooms.
+
+- A volunteer can change only their own rooms. They can open the other rooms to look. A volunteer with no room can only look.
+- The control room can work in every room, assigned or not.
+- When a room is assigned, moved or removed, the volunteer sees a message until they press OK. It needs the page to be open and online. If it was closed or offline, the message shows the next time.
+- A volunteer must sign in and be approved before they appear in the list. A new phone or a cleared browser counts as a new person, so assign the room again.
+- If a room is taken away while a phone is offline, its unsent counts stay on that phone. Assign the room back to send them, or open that phone's backup file in the control room.
+- **Start fresh** keeps the assignments. **Remove all assignments** clears them for the next event.
+- This needs the newest `firestore.rules`. With older rules every volunteer can change every room, as before. Put the website online first, then publish the rules, then assign rooms.
+
 ## Before each exam
 
 1. Open `admin.html` and enter your name and the control room code.
@@ -92,7 +103,8 @@ The room report and the control room show nothing until a person is let in. The 
 4. **Superadmin > Publish seat plan to students**. After the first time, **Save plan** by a superadmin publishes by itself. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
 6. Ask everyone to sign in on good internet, approve them, and let them keep the page open until it says it is ready to work offline.
-7. Print the blank room sheets as a paper backup.
+7. **Assign rooms**: give every room to a volunteer.
+8. Print the blank room sheets as a paper backup.
 
 A roll range such as 114462-539856 does not say how many students sit there, so add the seat numbers.
 Ranges in different categories overlap, so a student who picks the wrong category can be shown a wrong room.

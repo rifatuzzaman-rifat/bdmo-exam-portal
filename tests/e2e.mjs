@@ -48,6 +48,11 @@ const approver = (async () => {
     await new Promise((r) => setTimeout(r, 200));
   }
 })();
+// The same as the control room assigning a room, for steps that are not about assignments.
+const give = (name, ...rooms) => env.withSecurityRulesDisabled(async (x) => {
+  const q = await getDocs(query(collection(x.firestore(), 'members'), where('name', '==', name), where('role', '==', 'volunteer')));
+  for (const id of rooms) await setDoc(doc(x.firestore(), 'assign', id), { uid: q.docs[0].id, name, by: 'Test', at: serverTimestamp() });
+});
 // Nothing but the sign-in may be on the page.
 const bare = async (page) => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('main > section, main > nav, main > div, dialog[open]')].filter((x) => x.id !== 'join' && x.id !== 'alerts' && x.offsetHeight && x.innerText.trim()).map((x) => x.id || x.className)), []);
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -112,7 +117,7 @@ try {
     await d.page.goto(`${base}/report.html`); await joinAs(d.page, n, 'vol-code-2027'); await has(d.page, '#status', 'Live');
     await has(d.page, '#offline', 'Ready to work offline');
   }
-  await a.shot('volunteer-rooms');
+  await has(a.page, '#rooms', 'No room is assigned to you yet'); await give('Rahim', 's-401'); await has(a.page, '#alerts', 'Assigned to you: Room S 401'); await a.shot('volunteer-rooms'); await a.page.click('[data-roomsok]');
   await a.page.click('.roombtn:has-text("S 401")');
   await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Sent"]')?.value === '42');
   await field(a.page, 'Primary Returned').fill('৫'); await field(a.page, 'Primary Present').click(); await a.page.keyboard.type('36');
@@ -157,16 +162,19 @@ try {
   // Offline edits on two phones, then a conflict
   await b.page.click('.roombtn:has-text("S 401")');
   await b.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '37');
-  await has(c.page, '.team .banner', 'S 401 is open on 2 phones'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-team', { fullPage: true });
+  assert.ok(await field(b.page, 'Primary Present').isDisabled()); assert.equal(await c.page.locator('.team .banner').count(), 0, 'looking at a room is not working in it'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-team', { fullPage: true });
   await a.ctx.setOffline(true);
   await field(a.page, 'Primary Present').fill('36'); await a.page.keyboard.press('Enter');
   await has(a.page, '#status', '1 room not sent');
-  await field(b.page, 'Primary Present').fill('35'); await b.page.keyboard.press('Enter');
-  await has(b.page, '#status', 'all sent');
+  await give('Karim', 's-401'); await field(b.page, 'Primary Present').fill('35'); await b.page.keyboard.press('Enter');
+  await c.page.waitForFunction(() => /Primary\s+40\s+42\s+5\s+35/.test(document.querySelector('.rooms').innerText)); await has(b.page, '#status', 'all sent');
   await a.page.reload(); await has(a.page, '.roomhead', 'Not sent yet');
   assert.equal(await field(a.page, 'Primary Present').inputValue(), '36', 'offline count must survive a reload');
   await a.shot('volunteer-offline');
   await a.ctx.setOffline(false);
+  // The room went to somebody else meanwhile: the count stays on the phone and goes when it is assigned again
+  await has(a.page, '#alerts', 'Not yours any more: Room S 401'); await has(a.page, '#alerts', 'Not sent: Room S 401'); await has(a.page, '#room .banner', 'assigned to Karim'); assert.ok(await a.page.locator('[data-addnote]').isDisabled()); await has(a.page, '#status', 'Live, 1 room not sent');
+  await a.page.evaluate(() => scrollTo(0, 0)); await a.shot('room-taken'); assert.equal(await c.page.locator('.settle').count(), 0); await give('Rahim', 's-401');
   await has(c.page, '.settle', 'S 401'); await has(a.page, '.clash', 'Two different counts');
   await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('control-conflict');
   await c.page.click('[data-tab=files]'); await c.page.click('[data-do=p-sum]');
@@ -312,7 +320,7 @@ try {
   await c.page.click('#approve li:has-text("Imran") [data-no]'); await has(q2.page, '#alerts', 'was declined'); await bare(q2.page); await q2.shot('approval-declined'); await q2.page.reload(); await has(q2.page, '#join', 'Control room sign-in'); await bare(q2.page);
   await joinAs(q2.page, 'Imran', 'ctl-code-2027'); await c.page.click('#approve li:has-text("Imran") [data-ok]'); await has(q2.page, '#status', 'Live'); await q2.page.locator('#tabs').waitFor();
   // Approved people work offline, also after a reload, and a new name needs no new approval
-  await q1.ctx.setOffline(true); await q1.page.reload(); await q1.page.click('.roombtn:has-text("S 305")'); await q1.page.getByLabel('Junior Present plus one').click(); await has(q1.page, '#status', '1 room not sent');
+  await give('Sadia', 's-305'); await has(q1.page, '#alerts', 'Assigned to you: Room S 305'); await q1.ctx.setOffline(true); await q1.page.reload(); await q1.page.click('.roombtn:has-text("S 305")'); await q1.page.getByLabel('Junior Present plus one').click(); await has(q1.page, '#status', '1 room not sent');
   await q1.ctx.setOffline(false); await has(q1.page, '#status', 'all sent'); await q1.page.click('#join [data-edit]'); await joinAs(q1.page, 'Sadia K', 'vol-code-2027'); await has(q1.page, '#join', 'Entering as Sadia K'); await has(q1.page, '#status', 'Live');
   // A wrong code typed by somebody already in does not throw them out
   await q1.page.click('#join [data-edit]'); await joinAs(q1.page, 'Sadia K', 'some-wrong-code'); await has(q1.page, '#join .bad', 'not right'); await q1.page.click('[data-cancel]'); await has(q1.page, '#status', 'Live'); await has(q1.page, '.roomhead', 'S 305');
@@ -325,6 +333,27 @@ try {
   for (const d of [q1, q2, q3, q4, q5]) await d.ctx.close();
   await c.page.reload(); await has(c.page, '#status', 'Live'); letAll = true;
   step('nobody sees anything before approval, online or offline; approve, decline, approve all; approved phones work offline');
+
+  // Assigning rooms
+  const [y1, y2] = [await device('assign-one'), await device('assign-two')];
+  for (const [d, n] of [[y1, 'Farhan'], [y2, 'Mitu']]) { await d.page.goto(`${base}/report.html`); await joinAs(d.page, n, 'vol-code-2027'); await has(d.page, '#rooms', 'No room is assigned to you yet'); }
+  await c.page.click('[data-tab=assign]'); await c.page.locator('[data-assign="s-203"] option', { hasText: 'Mitu' }).waitFor({ state: 'attached' });
+  const pick = async (page, id, name) => page.selectOption(`[data-assign="${id}"]`, await page.locator(`[data-assign="${id}"] option`, { hasText: name }).getAttribute('value')), held = (page, id, name) => page.waitForFunction(([i, n]) => { const x = document.querySelector(`[data-assign="${i}"]`); return !x.disabled && x.selectedOptions[0].text.startsWith(n); }, [id, name]);
+  await pick(c.page, 's-203', 'Farhan'); await held(c.page, 's-203', 'Farhan'); await pick(c.page, 's-302', 'Farhan'); await held(c.page, 's-302', 'Farhan'); await has(y1.page, '#alerts', 'Assigned to you: Rooms S 203, S 302');
+  await y1.page.evaluate(() => scrollTo(0, 0)); await y1.shot('assigned'); await y1.page.reload(); await has(y1.page, '#alerts', 'Assigned to you'); await y1.page.click('[data-roomsok]'); await y1.page.locator('.message').waitFor({ state: 'detached' });
+  await y1.page.click('.roombtn:has-text("S 203")'); await field(y1.page, 'Junior Present').fill('21'); await y1.page.keyboard.press('Enter'); await has(y1.page, '#status', 'all sent');
+  await y2.page.click('.roombtn:has-text("S 203")'); await has(y2.page, '#room .banner', 'assigned to Farhan'); await y2.page.waitForFunction(() => document.querySelector('[aria-label="Junior Present"]')?.value === '21'); assert.ok(await field(y2.page, 'Junior Present').isDisabled()); assert.ok(await y2.page.locator('[data-addnote]').isDisabled()); await y2.page.evaluate(() => scrollTo(0, 0)); await y2.shot('view-only');
+  // Moving a room tells both people; the control room can still edit it; removing tells the one who had it
+  await pick(c.page, 's-203', 'Mitu'); await has(y1.page, '#alerts', 'Not yours any more: Room S 203'); await has(y2.page, '#alerts', 'Assigned to you: Room S 203'); await field(y2.page, 'Junior Present').fill('22'); await y2.page.keyboard.press('Enter'); await has(y2.page, '#status', 'all sent'); await y1.page.waitForFunction(() => document.querySelector('[aria-label="Junior Present"]')?.value === '22' && document.querySelector('[aria-label="Junior Present"]').disabled);
+  await y2.page.click('[data-roomsok]'); await held(c.page, 's-203', 'Mitu'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('assign', { fullPage: true });
+  await c.page.click('[data-tab=work]'); await c.page.click('#workrooms .roombtn:has-text("S 203")'); await field(c.page, 'Junior Present').fill('23'); await c.page.keyboard.press('Enter'); await y2.page.waitForFunction(() => document.querySelector('[aria-label="Junior Present"]')?.value === '23'); await c.page.click('#workroom [data-close]');
+  await c.page.click('[data-tab=assign]'); await c.page.click('[data-unassign="s-203"]'); await has(y2.page, '#alerts', 'Not yours any more: Room S 203'); await held(c.page, 's-203', 'Nobody');
+  await c.page.setViewportSize({ width: 390, height: 844 }); assert.ok(await wide(c.page) <= 0, 'assignments scroll sideways'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('assign-phone'); await c.page.setViewportSize({ width: 1280, height: 900 });
+  // Before the newest rules are published every volunteer can still change every room, and the page says how to turn it on
+  await setRules(readFileSync('tests/firestore-before-assignment.rules', 'utf8')); await y2.page.reload(); await field(y2.page, 'Junior Present').fill('24'); await y2.page.keyboard.press('Enter'); await has(y2.page, '#status', 'all sent');
+  await c.page.reload(); await c.page.click('[data-tab=assign]'); await has(c.page, '#assign .banner', 'publish the newest security rules'); await setRules(rules);
+  await y1.ctx.close(); await y2.ctx.close(); await c.page.reload(); await has(c.page, '#status', 'Live'); await a.page.reload(); await has(a.page, '#status', 'Live');
+  step('rooms are assigned, moved and removed; only the assigned volunteer and the control room can change them');
 
   // Changing the code locks volunteers out
   await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));

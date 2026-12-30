@@ -3,6 +3,7 @@ import { checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, C
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { approvals } from './approve.js';
+import { assignDesk } from './assign.js';
 import { checkIn } from './check-in.js';
 import { superDesk } from './super.js';
 import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
@@ -17,6 +18,7 @@ const drawHelp = helpDesk($('#help'), store);
 const work = roomEditor($('#workroom'), store, { control: true });
 const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
+const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
 const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
@@ -216,12 +218,12 @@ const draw = redraw(() => {
   if (tab !== 'super' || !boss) desk.stop();
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
-  for (const k of ['live', 'work', 'check', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
+  for (const k of ['live', 'assign', 'work', 'check', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
   drawApprovals();
   if (!named) { $('#help').hidden = true; desk.stop(); dialog.close(); $('dialog#ask').close(); store.work(null); return; }
   drawHelp();
   store.work(myRoom());
-  ({ live: drawLive, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
+  ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
   if (dialog.open) editor.draw();
 });
 
@@ -264,7 +266,7 @@ const actions = {
 
 document.querySelector('main').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b || b.closest('#workroom, #askhelp, #super, #join, #approve')) return; // these handle their own buttons
+  if (!b || b.closest('#workroom, #askhelp, #super, #join, #approve, #assign')) return; // these handle their own buttons
   const d = b.dataset;
   if (d.tab) { tab = d.tab; results = []; planMessage = null; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }

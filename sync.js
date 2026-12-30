@@ -7,7 +7,7 @@ import { getPlan, liveUrl, testing } from './plan.js';
 
 const config = testing ? { apiKey: 'demo', projectId: 'demo-bdmo', appId: 'demo' } : realConfig;
 
-const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.', state: 'bdmo.state' };
+const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.', state: 'bdmo.state', assign: 'bdmo.assign', mine: 'bdmo.myrooms' };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
 export function createStore({ page }) {
@@ -30,6 +30,13 @@ export function createStore({ page }) {
   // Nothing opens until the server has said once that this person is in. After that the page also works
   // offline, until the server says otherwise.
   let cleared = false, meRetry = 0, waiting = [], stopWaiting = null;
+  // Who counts in which room. A volunteer changes only their own rooms, also offline, by the last list
+  // this phone received. Rules published before assignments existed refuse the list, and then every room is open.
+  let assigned = load(K.assign, {}), assignState = 'unknown', stopAssign = null, assignRetry = 0, volunteers = [], stopVolunteers = null;
+  const myId = () => uidNow || who().uid;
+  const holder = (id) => { const a = assigned.rooms?.[id]; return a?.uid ? a : null; };
+  const canEdit = (id) => !config || page === 'control' || !!assigned.rules || (!!myId() && holder(id)?.uid === myId());
+  const myRooms = () => Object.keys(assigned.rooms || {}).filter((id) => holder(id)?.uid === myId());
   const out = () => status === 'needcode' || status === 'waiting';
   let desk = null, stopDesk = []; // what only the superadmin page reads
   const denied = (e) => /permission-denied|unauthenticated/.test(String(e?.code || ''));
@@ -74,6 +81,8 @@ export function createStore({ page }) {
     return packRoom(m) !== packRoom(r || emptyRoom());
   };
   const unsent = (e = eventId()) => Object.keys(counts(e)).filter((id) => isUnsent(e, id));
+  const known = () => !!(assigned.rooms || assigned.rules);
+  const toSend = (e = eventId()) => unsent(e).filter((id) => !known() || canEdit(id));
   const allEvents = () => Object.keys(localStorage).filter((k) => k.startsWith(K.counts)).map((k) => k.slice(K.counts.length));
 
   // ----- setup -----
@@ -178,6 +187,7 @@ export function createStore({ page }) {
   // Someone the server has let in before starts at once, also offline. Everyone else waits for the answer.
   function enter() {
     uidNow = auth.currentUser.uid;
+    save(whoKey, { ...load(whoKey, {}), uid: uidNow });
     cleared = who().role === 'super' || !!who().ok;
     if (cleared) listen(); else setStatus('connecting');
     listenMe();
@@ -242,15 +252,38 @@ export function createStore({ page }) {
     }, (e) => { stopMe = null; meRetry = Date.now() + 60000; if (denied(e)) go(); });
   }
   function stopData() {
-    for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopWaiting]) f?.();
-    stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopWaiting = null;
-    helpDocs = []; people = []; waiting = []; locksOn = 'unknown';
+    for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopWaiting, stopAssign, stopVolunteers]) f?.();
+    stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopWaiting = stopAssign = stopVolunteers = null;
+    helpDocs = []; people = []; waiting = []; volunteers = []; locksOn = assignState = 'unknown';
   }
   function stopAll() {
     stopData();
     stopMe?.(); stopMe = null;
     superWatch(false);
     uidNow = null; cleared = false;
+  }
+  function listenAssign() {
+    stopAssign?.();
+    assignRetry = Date.now() + 60000;
+    stopAssign = fb.onSnapshot(fb.collection(db, 'assign'), { includeMetadataChanges: true }, (snap) => {
+      if (snap.metadata.fromCache) return; // not the server's answer
+      assigned = { rooms: Object.fromEntries(snap.docs.map((d) => { const x = d.data({ serverTimestamps: 'estimate' }); return [d.id, { uid: String(x.uid || ''), name: String(x.name || ''), by: String(x.by || ''), at: x.at?.toMillis?.() || 0 }]; })) };
+      assignState = 'on';
+      save(K.assign, assigned);
+      notify(); beat(); pushSoon();
+    }, (e) => {
+      stopAssign = null; assignRetry = Date.now() + 60000;
+      if (!denied(e)) return;
+      assignState = 'rules'; assigned = { rules: true };
+      save(K.assign, assigned);
+      notify(); pushSoon();
+    });
+    if (page !== 'control') return;
+    stopVolunteers?.();
+    stopVolunteers = fb.onSnapshot(fb.query(fb.collection(db, 'members'), fb.where('state', '==', 'approved'), fb.where('role', '==', 'volunteer')), (snap) => {
+      volunteers = snap.docs.map((d) => ({ id: d.id, name: String(d.data().name || '') })).sort((x, y) => x.name.localeCompare(y.name));
+      notify();
+    }, () => { stopVolunteers = null; volunteers = []; });
   }
   function listenWaiting() {
     if (page !== 'control') return;
@@ -263,6 +296,7 @@ export function createStore({ page }) {
   function listen() {
     locksOn = 'unknown'; touched = null;
     listenLocks();
+    listenAssign();
     stopSetup?.();
     stopSetup = fb.onSnapshot(fb.doc(db, 'portal', 'current'), { includeMetadataChanges: true }, (snap) => {
       fresh(snap);
@@ -341,7 +375,7 @@ export function createStore({ page }) {
     clearTimeout(beatTimer);
     if ((page === 'control' && !inRoom && !beatSent) || !db || !uidNow || !who().ok || !eventId() || out() || !navigator.onLine) return;
     const now = Date.now(), last = beats.at(-1) || 0;
-    const mine = { name: who().name || '', room: (page === 'control' ? inRoom : scope) || '', state: document.hidden || (page === 'control' && !inRoom) ? 'away' : 'here' };
+    const mine = { name: who().name || '', room: (page === 'control' ? inRoom : canEdit(scope) && scope) || '', state: document.hidden || (page === 'control' && !inRoom) ? 'away' : 'here' };
     const key = JSON.stringify([eventId(), mine]);
     if (now < beatOffUntil || (key === beatSent && (mine.state === 'away' || now - last < BEAT))) return;
     beats = beats.filter((x) => now - x < 3600000);
@@ -397,12 +431,12 @@ export function createStore({ page }) {
 
   function pushSoon(ms = 1000) { clearTimeout(pushTimer); pushTimer = setTimeout(push, ms); }
   async function push() {
-    if (!db || !uidNow || !cleared || out() || locksOn === 'unknown') return;
+    if (!db || !uidNow || !cleared || out() || locksOn === 'unknown' || (page === 'volunteer' && assignState === 'unknown')) return;
     if (pushing) { again = true; return; }
     pushing = true;
     try {
       for (const e of allEvents()) {
-        for (const id of unsent(e)) {
+        for (const id of toSend(e)) {
           if (isFrozen(e)) break; // kept on this device until the counts are reopened
           const ref = fb.doc(db, 'events', e, 'counts', id);
           const send = (withLog) => fb.runTransaction(db, async (t) => {
@@ -419,7 +453,12 @@ export function createStore({ page }) {
           try { merged = await send(locksOn === 'on'); } catch (x) {
             if (!denied(x) || !(await readLocks())) throw x;
             if (isFrozen(e)) break;
-            merged = await send(false); // the log must never hold up a count
+            // The log must never hold up a count. If it is still refused, the room was just given to somebody else.
+            try { merged = await send(false); } catch (y) {
+              if (!denied(y) || page !== 'volunteer') throw y;
+              if (assignState === 'rules') { assignState = 'unknown'; listenAssign(); break; }
+              continue;
+            }
           }
           putRemote(e, id, merged);
           putRoom(e, id, merged);
@@ -444,10 +483,11 @@ export function createStore({ page }) {
     if (!out() && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); if (!stopWaiting) listenWaiting(); }
     if (out() || !navigator.onLine) return;
     if (!stopLocks && Date.now() > locksRetry) listenLocks();
+    if (!stopAssign && Date.now() > assignRetry) listenAssign();
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
     if (load(K.unsentSetup, null) && !setupClash) pushSetup();
-    if (allEvents().some((e) => !isFrozen(e) && unsent(e).length)) push();
+    if (allEvents().some((e) => !isFrozen(e) && toSend(e).length)) push();
   }, 10000);
   addEventListener('online', () => { if (uidNow) { pushSoon(0); sendHelp(); } else connect(); });
   addEventListener('offline', () => { if (status === 'live') setStatus('offline'); });
@@ -460,7 +500,7 @@ export function createStore({ page }) {
     } else if (ev.key?.startsWith(K.remote)) { delete remoteCache[ev.key.slice(K.remote.length)]; notify(); }
     else if (ev.key === K.setup) { const s = load(K.setup, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
   });
-  addEventListener('beforeunload', (ev) => { if (config && !out() && !isFrozen(eventId()) && unsent().length) ev.preventDefault(); });
+  addEventListener('beforeunload', (ev) => { if (config && !out() && !isFrozen(eventId()) && toSend().length) ev.preventDefault(); });
 
   // ----- superadmin -----
   const superReady = () => {
@@ -678,7 +718,29 @@ export function createStore({ page }) {
     get clockGap() { return clockGap; },
     get counts() { return counts(); },
     room: (id) => counts()[id] || emptyRoom(),
-    unsent: () => unsent(),
+    unsent: () => toSend(),
+    blocked: () => { const go = new Set(toSend()); return unsent().filter((id) => !go.has(id)); },
+    holder, canEdit,
+    // Is this page held to assigned rooms?
+    get limited() { return !!config && page === 'volunteer' && !assigned.rules; },
+    get assignState() { return assignState; },
+    get volunteers() { return volunteers; },
+    get roomNews() {
+      const seen = load(K.mine, {}), before = seen.uid === myId() ? seen.ids : [], now = myRooms();
+      return { added: now.filter((id) => !before.includes(id)), removed: before.filter((id) => !now.includes(id)) };
+    },
+    seenRooms() { save(K.mine, { uid: myId(), ids: myRooms() }); notify(); },
+    async assign(id, person) {
+      if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');
+      try {
+        await fb.runTransaction(db, async (t) => {
+          const ref = fb.doc(db, 'assign', id), old = (await t.get(ref)).data();
+          if ((old?.uid || '') === (person?.id || '')) return;
+          t.set(ref, { uid: person?.id || '', name: (person?.name || '').slice(0, 60), by: (who().name || 'Control room').slice(0, 60), at: fb.serverTimestamp() });
+          log(t, 'assign', `${old?.uid ? old.name : 'Nobody'} → ${person ? person.name : 'Nobody'}`, { room: roomLabel(id) });
+        });
+      } catch (e) { throw explain(e); }
+    },
     isUnsent: (id) => isUnsent(eventId(), id),
 
     async start() {
@@ -724,7 +786,7 @@ export function createStore({ page }) {
     watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); beat(); } },
     work(roomId) { if (inRoom !== roomId) { inRoom = roomId; beat(); } },
     setValue(roomId, key, v, seenIds) {
-      if (isFrozen(eventId())) return;
+      if (isFrozen(eventId()) || !canEdit(roomId)) return;
       const room = this.room(roomId);
       putRoom(eventId(), roomId, { f: { [key]: setReg(room.f[key], v, who().name || 'Unknown', Date.now(), seenIds) }, n: {} });
       notify();
@@ -732,7 +794,7 @@ export function createStore({ page }) {
     },
     addNote(roomId, text) {
       const t = text.trim().slice(0, 500);
-      if (!t || isFrozen(eventId())) return;
+      if (!t || isFrozen(eventId()) || !canEdit(roomId)) return;
       putRoom(eventId(), roomId, { f: {}, n: { [uid()]: { by: who().name || 'Unknown', at: Date.now(), t } } });
       notify();
       pushSoon();

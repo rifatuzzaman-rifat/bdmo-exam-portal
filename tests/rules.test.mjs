@@ -17,6 +17,7 @@ before(async () => {
 });
 after(() => env.cleanup());
 test('nobody gets in before the codes are set', () => assertFails(join('a', 'volunteer', V)));
+const give = (u, id = 'r') => env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'assign', id), { uid: u, name: u }));
 test('access rules', async () => {
   await codes({ volunteer: V, control: C });
   await assertFails(join('a', 'volunteer', 'wrong-code'));
@@ -26,6 +27,7 @@ test('access rules', async () => {
   await assertFails(getDoc(doc(as(null), 'events/e/counts/r')));
   await assertSucceeds(join('v', 'volunteer', V));
   await assertSucceeds(join('c', 'control', C));
+  await give('v');
   for (const u of ['v', 'c']) {
     await assertFails(getDoc(doc(as(u), 'private/codes')));
     await assertFails(setDoc(doc(as(u), 'private/codes'), { volunteer: 'hacked-code' }));
@@ -180,7 +182,9 @@ test('a right code opens nothing until somebody approves', async () => {
   await assertSucceeds(getDoc(me(as('n1'), 'n1'))); await assertFails(getDoc(me(as('n1'), 'n2')));
   // Who may see the list
   const list = (db, state = 'waiting') => getDocs(query(collection(db, 'members'), where('state', '==', state)));
-  await assertSucceeds(list(as('c'))); await assertSucceeds(list(by('first'))); await assertFails(list(as('c'), 'approved'));
+  await assertSucceeds(list(as('c'))); await assertSucceeds(list(by('first'))); await assertFails(list(as('c'), 'approved')); await assertFails(list(as('c'), 'declined'));
+  const helpers = (db) => getDocs(query(collection(db, 'members'), where('state', '==', 'approved'), where('role', '==', 'volunteer')));
+  await assertSucceeds(helpers(as('c'))); await assertFails(helpers(as('v')));
   for (const u of ['v', 'n1', 'n2']) await assertFails(list(as(u)));
   // Only the answer can be written
   await assertFails(say(as('c'), 'n1', 'approved', { role: 'control' })); await assertFails(say(as('c'), 'n1', 'approved', { code: C })); await assertFails(say(as('c'), 'n1', 'boss'));
@@ -198,4 +202,19 @@ test('a right code opens nothing until somebody approves', async () => {
   await codes({ volunteer: V, control: C });
   const log = (db, u, id) => setDoc(doc(db, 'log', id), entry(u, { kind: 'approve' }));
   await assertSucceeds(log(as('c'), 'c', 'a1')); await assertFails(log(as('v'), 'v', 'a2'));
+});
+test('a volunteer changes only the rooms assigned to them', async () => {
+  await join('p1', 'volunteer', V); await join('p2', 'volunteer', V); await join('c', 'control', C);
+  const count = (u, id) => setDoc(doc(as(u), 'events/e/counts', id), room);
+  const set = (db, id, uid, x = {}) => setDoc(doc(db, 'assign', id), { uid, name: uid, by: 'c', at: serverTimestamp(), ...x });
+  await assertFails(count('p1', 's1')); await assertSucceeds(count('c', 's1'));
+  await assertFails(set(as('p1'), 's1', 'p1')); await assertFails(set(as('stranger'), 's1', 'stranger'));
+  await assertFails(set(as('c'), 's1', 'p1', { extra: 1 })); await assertFails(set(as('c'), 's1', 'p1', { at: new Date(2030, 1) })); await assertFails(set(as('c'), 's1', 5));
+  await assertSucceeds(set(as('c'), 's1', 'p1'));
+  await assertSucceeds(count('p1', 's1')); await assertFails(count('p2', 's1')); await assertFails(count('p1', 's2')); await assertFails(count('p1', 's1~in'));
+  await assertSucceeds(getDoc(doc(as('p2'), 'events/e/counts/s1'))); await assertSucceeds(getDocs(collection(as('p2'), 'assign'))); await assertFails(getDocs(collection(as('stranger'), 'assign')));
+  await assertSucceeds(set(by('first'), 's1', 'p2')); await assertFails(count('p1', 's1')); await assertSucceeds(count('p2', 's1'));
+  await assertSucceeds(set(as('c'), 's1', '')); await assertFails(count('p2', 's1')); await assertSucceeds(count('c', 's1'));
+  await assertFails(deleteDoc(doc(as('c'), 'assign/s1')));
+  await assertSucceeds(setDoc(doc(as('c'), 'log/s1'), entry('c', { kind: 'assign' }))); await assertFails(setDoc(doc(as('p1'), 'log/s2'), entry('p1', { kind: 'assign' })));
 });

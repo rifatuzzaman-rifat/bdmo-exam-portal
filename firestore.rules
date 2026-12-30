@@ -61,7 +61,8 @@ service cloud.firestore {
     // A person who was removed stays out until a superadmin lets them back in.
     match /members/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
-      allow list: if superadmin() || (control() && resource.data.get('state', '') == 'waiting');
+      allow list: if superadmin() || (control() && (resource.data.get('state', '') == 'waiting'
+        || (resource.data.get('state', '') == 'approved' && resource.data.role == 'volunteer')));
       // Let a waiting person in, or say no. Nothing else about them can be changed.
       allow update: if control() && resource.data.get('state', '') == 'waiting'
         && request.resource.data.state in ['approved', 'declined']
@@ -101,11 +102,28 @@ service cloud.firestore {
     }
 
     // While counts are locked nobody can write them, not even a superadmin. Reopen first.
+    // A volunteer changes only the rooms assigned to them. The control room works in every room.
     match /events/{eventId}/counts/{roomId} {
+      function assignedToMe() {
+        let p = /databases/$(database)/documents/assign/$(roomId);
+        return exists(p) && get(p).data.uid == request.auth.uid;
+      }
       allow read: if staff();
-      allow create, update: if staff() && state('frozen', '') != eventId
+      allow create, update: if staff() && (control() || assignedToMe()) && state('frozen', '') != eventId
         && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
         && request.resource.data.json is string && request.resource.data.json.size() < 200000;
+    }
+
+    // Which volunteer counts in which room, one document for each room. An empty uid means nobody.
+    // It is kept outside the events, so assignments made before a rehearsal survive "Start fresh".
+    match /assign/{roomId} {
+      allow read: if staff();
+      allow create, update: if control()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'by', 'at'])
+        && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.by is string && request.resource.data.by.size() <= 60
+        && request.resource.data.at == request.time;
     }
 
     // Who has which room open. Each phone writes only its own line, and only the control room reads them.
@@ -149,7 +167,7 @@ service cloud.firestore {
     match /log/{id} {
       allow read: if superadmin();
       allow create: if staff()
-        && (request.resource.data.kind in ['counts', 'plan'] || (request.resource.data.kind == 'approve' && control()) || superadmin())
+        && (request.resource.data.kind in ['counts', 'plan'] || (request.resource.data.kind in ['approve', 'assign'] && control()) || superadmin())
         && request.resource.data.keys().hasOnly(['kind', 'uid', 'name', 'event', 'room', 'text', 'at'])
         && request.resource.data.kind is string && request.resource.data.kind.size() <= 20
         && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
