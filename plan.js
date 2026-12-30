@@ -17,6 +17,9 @@ const read = (d) => ({ plan: cleanSetup(JSON.parse(d.json)), at: Number(d.at) ||
 const saved = () => { try { return read(JSON.parse(localStorage.getItem(KEY))); } catch { return null; } };
 const keep = (d) => { try { if (d) localStorage.setItem(KEY, JSON.stringify(d)); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
+// The last published plan this phone saw. Good for a heading at once, but not for telling anyone a room: ask getPlan for that.
+export const lastPlan = () => saved()?.plan || null;
+
 async function fromSite() {
   const res = await fetch('data.json', { cache: 'no-cache' });
   if (!res.ok) throw new Error('The seat plan could not be loaded.');

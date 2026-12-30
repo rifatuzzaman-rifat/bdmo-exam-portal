@@ -237,7 +237,7 @@ button[aria-busy=true]:disabled { opacity: .85; }
   button, .button, .door, .roombtn, .cat span, .kind span, .pill, .tile { transition: background-color .15s, border-color .15s, color .15s, transform .12s; }
   button:active, .button:active, .door:active, .roombtn:active, .cat span:active, .kind span:active { transform: scale(.97); }
   dialog[open] { animation: rise .24s cubic-bezier(.2,.7,.3,1); } dialog[open]::backdrop { animation: show .2s; }
-  .door { animation: lift .4s cubic-bezier(.2,.7,.3,1) backwards; } .door:nth-child(2) { animation-delay: .05s; } .door:nth-child(3) { animation-delay: .1s; } .door:nth-child(4) { animation-delay: .15s; }
+  .door { animation: lift .25s cubic-bezier(.2,.7,.3,1) backwards; }
 }
 @media (prefers-reduced-motion: reduce) {
   [aria-busy=true]::before, .wait::before, .pill.busy::before { animation: breathe 1.2s ease-in-out infinite alternate; border-right-color: currentColor; }
