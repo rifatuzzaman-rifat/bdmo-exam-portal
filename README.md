@@ -161,6 +161,7 @@ npm test             # logic
 npm run test:rules   # access rules, needs Java 25
 npm run test:e2e     # whole site in Chromium with the Firebase emulators, needs Playwright
 npm run test:offline # what stays on the phone: no internet, a full phone, closing the page
+npm run test:situations # what people do on exam day: Back while typing, two people in the seat plan, other ways to write a room
 npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 ```
 `data.json` and `config.js` can be edited on GitHub without running anything.

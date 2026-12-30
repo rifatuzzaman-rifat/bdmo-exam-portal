@@ -22,6 +22,11 @@ export const esc = (s) =>
 export const toLatinDigits = (s) => String(s ?? '').replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
 export const toBanglaDigits = (s) => String(s ?? '').replace(/[0-9]/g, (d) => String.fromCharCode(0x09e6 + +d));
 
+// Finds "S 401" also when somebody types s401, S-401 or ৪০১.
+const plain = (s) => toLatinDigits(s).toLowerCase().trim();
+const tight = (s) => plain(s).replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+export const finds = (texts, query) => plain(texts.join(' ')).includes(plain(query)) || (!!tight(query) && texts.some((t) => tight(t).includes(tight(query))));
+
 // ---------------------------------------------------------------------------
 // Counts. Each number is a small register: h = current value(s), s = ids of the
 // edits those values replaced. Merging two copies keeps every value that the
@@ -336,9 +341,9 @@ export function findCat(text) {
   return map[t] || null;
 }
 
-// Reads "12", "১২", "0012", "P-12" and "HS 12".
+// Reads "12", "১২", "0012", "P-12", "HS 12" and "114 462".
 export function parseRoll(text) {
-  const t = toLatinDigits(text).trim();
+  const t = toLatinDigits(text).trim().replace(/(\d)[\s,]+(?=\d)/g, '$1');
   const m = t.match(/^([\p{L}\p{M}]*)[\s\-_/.]*(\d{1,9})$/u);
   if (!m) return null;
   const cat = m[1] ? findCat(m[1]) : null;

@@ -527,6 +527,7 @@ export function createStore({ page }) {
   const roomLabel = (id) => { const hand = id.endsWith('~in'), base = hand ? id.slice(0, -3) : id; return `${setup.rooms.find((r) => r.id === base)?.name || base}${hand ? ', handover' : ''}`; };
   const cleanJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
+  let checkAt = 0, deskAt = 0;
   setInterval(() => {
     saveAgain();
     if (!config) return;
@@ -537,6 +538,9 @@ export function createStore({ page }) {
     sendHelp();
     if (!out() && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); if (!stopWaiting) listenWaiting(); }
     if (out() || !navigator.onLine) return;
+    // One failed save must not leave "Offline" on the screen while everything else arrives.
+    if (status === 'offline' && !problem && stopSetup && Date.now() > checkAt) { checkAt = Date.now() + 30000; mayRead().then((yes) => { if (yes && status === 'offline' && !problem && navigator.onLine) setStatus('live'); }); }
+    if (page === 'control' && Date.now() > deskAt) { deskAt = Date.now() + 60000; if (!stopWaiting) listenWaiting(); if (!stopVolunteers && stopAssign) listenAssign(); }
     if (!stopLocks && Date.now() > locksRetry) listenLocks();
     if (!stopAssign && Date.now() > assignRetry) listenAssign();
     listenMine();
@@ -789,6 +793,7 @@ export function createStore({ page }) {
     },
     // Rooms given to this person that this phone's plan does not have. They must never just be missing.
     get lostRooms() { return myRooms().filter((id) => !setup.rooms.some((r) => r.id === id)); },
+    get strayRooms() { return Object.keys(assigned.rooms || {}).filter((id) => holder(id) && !setup.rooms.some((r) => r.id === id)); },
     seenRooms() { save(K.mine, { uid: myId(), ids: myRooms() }); notify(); },
     async assign(id, person) {
       if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');

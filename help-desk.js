@@ -47,7 +47,7 @@ export function askHelp(el, dialog, store, currentRoom, { control = false } = {}
     const d = e.target.closest('button')?.dataset;
     if (!d) return;
     if ('ask' in d) open();
-    if (d.cancel) store.cancelHelp(d.cancel);
+    if (d.cancel) store.cancelHelp(d.cancel).then((ok) => { if (!ok) alert('That did not send. Check the internet and try again.'); });
   });
   return () => {
     const usable = store.configured && store.open && store.helpState !== 'rules';
