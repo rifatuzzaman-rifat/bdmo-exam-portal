@@ -11,6 +11,10 @@ const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 
 export function createStore({ page }) {
+  // The room report keeps its own copy of the plan. A change that somebody left unsent on the control room
+  // page of the same phone must not hide rooms here, or send counts to an old event.
+  const setupKey = page === 'control' ? K.setup : 'bdmo.setup.volunteer';
+  const planUnsent = () => (page === 'control' ? load(K.unsentSetup, null) : null);
   let fb = null, db = null, auth = null, uidNow = null;
   let setup = null, countsCache = {}, remoteCache = {};
   let scope = page === 'control' ? 'all' : null; // a room id, 'all' or null
@@ -89,7 +93,7 @@ export function createStore({ page }) {
   function useSetup(s) {
     const changedEvent = s.event.id !== eventId();
     setup = s;
-    save(K.setup, s);
+    save(setupKey, s);
     if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); listenHelp(); beat(); }
   }
   async function loadSitePlan(update) {
@@ -101,12 +105,12 @@ export function createStore({ page }) {
     const base = setup?.rev || 0;
     const s = cleanSetup({ ...next, rev: base + 1, by: who().name || '', at: Date.now() });
     useSetup(s);
-    if (config && !load(K.unsentSetup, null)) save(K.unsentSetup, { base });
+    if (config && !planUnsent()) save(K.unsentSetup, { base });
     notify();
     await pushSetup();
   }
   async function pushSetup(force = false) {
-    const mark = load(K.unsentSetup, null);
+    const mark = planUnsent();
     if (!mark || !db || !uidNow || !['control', 'super'].includes(who().role) || locksOn === 'unknown') return;
     if (!canPlan()) return dropPlan();
     const ref = fb.doc(db, 'portal', 'current');
@@ -304,7 +308,7 @@ export function createStore({ page }) {
         try {
           const s = cleanSetup(JSON.parse(snap.data().json));
           serverSetup = s;
-          if (!load(K.unsentSetup, null) && JSON.stringify(s) !== JSON.stringify(setup)) { useSetup(s); notify(); }
+          if (!planUnsent() && JSON.stringify(s) !== JSON.stringify(setup)) { useSetup(s); notify(); }
         } catch { /* keep the copy we have */ }
       }
     }, (e) => { stopSetup = null; onError(e); });
@@ -486,7 +490,7 @@ export function createStore({ page }) {
     if (!stopAssign && Date.now() > assignRetry) listenAssign();
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
-    if (load(K.unsentSetup, null) && !setupClash) pushSetup();
+    if (planUnsent() && !setupClash) pushSetup();
     if (allEvents().some((e) => !isFrozen(e) && toSend(e).length)) push();
   }, 10000);
   addEventListener('online', () => { if (uidNow) { pushSoon(0); sendHelp(); } else connect(); });
@@ -498,7 +502,7 @@ export function createStore({ page }) {
       for (const id of Object.keys(disk)) mine[id] = mergeRoom(mine[id], disk[id]);
       notify();
     } else if (ev.key?.startsWith(K.remote)) { delete remoteCache[ev.key.slice(K.remote.length)]; notify(); }
-    else if (ev.key === K.setup) { const s = load(K.setup, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
+    else if (ev.key === setupKey) { const s = load(setupKey, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
   });
   addEventListener('beforeunload', (ev) => { if (config && !out() && !isFrozen(eventId()) && toSend().length) ev.preventDefault(); });
 
@@ -691,7 +695,7 @@ export function createStore({ page }) {
     get storageFailed() { return storageFailed; },
     get setup() { return setup; },
     get setupClash() { return setupClash; },
-    get setupUnsent() { return !!load(K.unsentSetup, null); },
+    get setupUnsent() { return !!planUnsent(); },
     get who() { return who(); },
     get helpState() { return helpState; },
     get help() {
@@ -729,6 +733,8 @@ export function createStore({ page }) {
       const seen = load(K.mine, {}), before = seen.uid === myId() ? seen.ids : [], now = myRooms();
       return { added: now.filter((id) => !before.includes(id)), removed: before.filter((id) => !now.includes(id)) };
     },
+    // Rooms given to this person that this phone's plan does not have. They must never just be missing.
+    get lostRooms() { return myRooms().filter((id) => !setup.rooms.some((r) => r.id === id)); },
     seenRooms() { save(K.mine, { uid: myId(), ids: myRooms() }); notify(); },
     async assign(id, person) {
       if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');
@@ -744,7 +750,7 @@ export function createStore({ page }) {
     isUnsent: (id) => isUnsent(eventId(), id),
 
     async start() {
-      const saved = load(K.setup, null);
+      const saved = load(setupKey, null) || load(K.setup, null);
       try { if (saved) setup = cleanSetup(saved); } catch { /* fall through to the site plan */ }
       // Until the control room saves a plan, follow the one published with the site.
       if (!setup || setup.rev === 0) {
@@ -809,7 +815,7 @@ export function createStore({ page }) {
         // Volunteers receive the baseline this way. The control room must not lose its own event.
         if (page === 'control' && setup.rev > 0) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
         useSetup(b.setup);
-      } else if (b.setup.rev > setup.rev && !load(K.unsentSetup, null) && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
+      } else if (b.setup.rev > setup.rev && !planUnsent() && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
       const before = countConflicts();
       let changed = 0;
       for (const [id, r] of Object.entries(b.counts)) {
