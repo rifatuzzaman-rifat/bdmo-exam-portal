@@ -1,5 +1,6 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
 import { shortId } from './approve.js';
+import { roomNews } from './assign.js';
 import { roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
@@ -80,8 +81,10 @@ export function roomEditor(el, store, { control = false } = {}) {
     if (!id) { paint(el, '', true); return; }
     const plan = store.setup.rooms.find((r) => r.id === id) || { id, name: id, where: 'Not in the seat plan', cats: {} };
     const room = store.room(id), cats = roomCats(plan, room), notes = notesOf(room);
+    const mine = store.canEdit(id), holder = store.holder(id);
     const state = !store.configured ? '' : store.isUnsent(id) ? '<span class="pill warn">Not sent yet</span>' : Object.keys(room.f).length || notes.length ? '<span class="pill ok">Sent</span>' : '';
     paint(el, `<div class="roomhead"><div><h2>Room ${esc(plan.name)}</h2><p class="quiet">${esc(plan.where)}</p></div>${state}<button data-close>Close</button></div>
+      ${mine ? '' : `<p class="banner"><b>You can only look at this room.</b> ${holder ? `It is assigned to ${esc(holder.name)}.` : 'It is not assigned to anyone.'} The control room can assign it to you.</p>`}
       ${cats.length ? '' : '<p class="banner warn">The seat plan has no category in this room.</p>'}
       ${cats.map((c) => {
         const row = calcRow(plan.cats[c], room, c), u = row.unaccounted;
@@ -96,7 +99,7 @@ export function roomEditor(el, store, { control = false } = {}) {
         ${notes.map((n) => `<p class="note">${esc(n.t)} <small>${who(n)}</small></p>`).join('')}
         <textarea rows="2" maxlength="500" data-note data-keep="note" placeholder="Example: 1 torn paper replaced. Do not write student names.">${esc(noteDraft)}</textarea>
         <button data-addnote>Add note</button></div>`, force);
-    freeze(el, store.frozen, '[data-num], [data-key], [data-pick], [data-note], [data-addnote]');
+    freeze(el, store.frozen || !mine, '[data-num], [data-key], [data-pick], [data-note], [data-addnote]');
   }
 
   const parse = (s) => {
@@ -149,13 +152,21 @@ export function roomPicker(el, store) {
   function draw() {
     const q = query.trim().toLowerCase();
     const rooms = allRooms(store.setup, store.counts).filter((r) => `${r.name} ${r.where}`.toLowerCase().includes(q));
-    paint(el, `<h2>Choose your room</h2>
-      <input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">
-      <div class="roomgrid">${rooms.map((r) => {
-        const room = store.room(r.id), cats = roomCats(r, room);
+    const card = (r) => {
+        const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
         const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-        return `<a class="roombtn" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
-      }).join('') || '<p>No room matches.</p>'}</div>`);
+        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
+    };
+    const search = `<input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">`;
+    if (store.limited) {
+      const mine = allRooms(store.setup, store.counts).filter((r) => store.canEdit(r.id)), rest = rooms.filter((r) => !store.canEdit(r.id));
+      paint(el, `<h2>Your rooms</h2>${mine.length ? `<div class="roomgrid">${mine.map(card).join('')}</div>` : '<p class="banner">No room is assigned to you yet. Keep this page open. A message comes when the control room assigns one.</p>'}
+        <h2>Other rooms</h2><p class="quiet">You can look at these but not change them.</p>${search}<div class="roomgrid">${rest.map(card).join('') || '<p>No room matches.</p>'}</div>`);
+      return;
+    }
+    paint(el, `<h2>Choose your room</h2>
+      ${search}
+      <div class="roomgrid">${rooms.map(card).join('') || '<p>No room matches.</p>'}</div>`);
   }
   el.addEventListener('input', (e) => { if ('search' in e.target.dataset) { query = e.target.value; draw(); } });
   return draw;
@@ -171,19 +182,21 @@ function messageBanner(store) {
 }
 document.addEventListener('click', (e) => {
   const id = e.target.dataset?.seen;
+  if (e.target.dataset && 'roomsok' in e.target.dataset) current?.seenRooms();
   if (id) { try { localStorage.setItem('bdmo.msgSeen', id); } catch { /* private mode */ } e.target.closest('.banner').remove(); }
 });
 
-let alerts = '';
+let alerts = '', current = null;
 export function drawStatus(store) {
-  const n = store.unsent().length, el = $('#status');
+  current = store;
+  const n = store.unsent().length, stuck = store.blocked().length, el = $('#status');
   const rooms = `${n} ${n === 1 ? 'room' : 'rooms'} not sent`;
   const [cls, text] = {
     files: ['', 'Saved on this device'],
     connecting: navigator.onLine ? ['', n ? `Connecting, ${rooms}` : 'Connecting…'] : ['warn', n ? `Offline, ${rooms}` : 'Offline'],
     waiting: ['warn', n ? `Waiting, ${rooms}` : 'Waiting for approval'],
     needcode: ['warn', n ? `Not connected, ${rooms}` : 'Not connected'],
-    live: store.frozen ? ['warn', n ? `Counts locked, ${rooms}` : 'Counts locked'] : n ? ['warn', `Sending ${n === 1 ? '1 room' : `${n} rooms`}…`] : ['ok', 'Live, all sent'],
+    live: store.frozen ? ['warn', n ? `Counts locked, ${rooms}` : 'Counts locked'] : n ? ['warn', `Sending ${n === 1 ? '1 room' : `${n} rooms`}…`] : stuck ? ['warn', `Live, ${stuck} ${stuck === 1 ? 'room' : 'rooms'} not sent`] : ['ok', 'Live, all sent'],
     offline: ['warn', n ? `Offline, ${rooms}` : 'Offline'],
   }[store.status];
   el.className = `pill ${cls}`;
@@ -193,6 +206,7 @@ export function drawStatus(store) {
   if (store.storageFailed) a.push('<p class="banner bad">This browser cannot save. Turn off private browsing or free some space, or your counts will be lost.</p>');
   if (!store.configured) a.push('<p class="banner">Live sync is not set up yet. Counts stay on this device. Share them as a file.</p>');
   if (store.frozen && store.open) a.push(`<p class="banner warn"><b>Counts are locked by the superadmin.</b> You can read them but not change them.${n ? ' Counts that are not sent stay on this device, and send if the counts are reopened. Do not clear this browser.' : ''}</p>`);
+  a.push(roomNews(store));
   a.push(messageBanner(store));
   // Drawn only when it changes, so that a tap on the message is never lost.
   if (a.join('') !== alerts) { alerts = a.join(''); $('#alerts').innerHTML = alerts; }

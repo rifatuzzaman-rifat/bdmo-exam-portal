@@ -2,7 +2,7 @@
 import { esc, stamp, newCode, publishRules, publicPlan } from './core.js';
 import { paint, saveBackup } from './room-editor.js';
 
-const KIND = { approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
+const KIND = { assign: 'Room assignments', approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
 
 export function superDesk(el, store, { livePlan, published, updateStudents }) {
   const s = store.superadmin;
