@@ -159,6 +159,18 @@ test('published seat file is valid and sw.js is stamped', () => {
   assert.deepEqual(c.checkPlan(c.cleanSetup(d).rooms), []);
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), new RegExp(`VERSION = '${version()}'`), 'run: npm run stamp');
 });
+test('one exam at a time, reminders and the final report', () => {
+  const setup = c.cleanSetup({ event: { id: 'e', name: 'Dhaka', date: '2027-01-02' }, times: { P: { start: '10:00', end: '11:00' }, J: { start: '14:00', end: '15:00' } },
+    rooms: [{ id: 'a', name: 'A', cats: { P: { rolls: [], seats: 40 }, J: { rolls: [], seats: 30 } } }, { id: 'b', name: 'B', cats: { J: { rolls: [], seats: 20 } } }] });
+  let a = put(null, 'P.sent', 45); a = put(a, 'P.returned', 8); a = put(a, 'P.present', 36);
+  const counts = { a }, at = (hm, date = '2027-01-02') => ({ date, at: +hm.slice(0, 2) * 60 + +hm.slice(3) }), what = (x) => x.map((y) => `${y.kind} ${y.start} ${y.rooms.map((r) => r.name)}`);
+  const am = c.summarize(setup, counts, ['P']); assert.deepEqual(am.rooms.map((r) => [r.name, r.complete]), [['A', true]]); assert.equal(c.summarize(setup, counts).rooms[0].complete, false);
+  assert.equal(c.startedLast(['14:00', '10:00'], '2027-01-02', at('13:59')), '10:00'); assert.equal(c.startedLast(['14:00', '10:00'], '2027-01-02', at('14:00')), '14:00'); assert.equal(c.startedLast(['14:00', '10:00'], '2027-01-02', at('15:00', '2027-01-01')), '10:00');
+  assert.deepEqual(what(c.reminders(setup, {}, ['a', 'b'], at('10:19'))), []); assert.deepEqual(what(c.reminders(setup, {}, ['a', 'b'], at('10:20'))), ['count 10:00 A']); assert.deepEqual(what(c.reminders(setup, counts, ['a', 'b'], at('10:20'))), []);
+  assert.deepEqual(what(c.reminders(setup, counts, ['a'], at('11:00'))), ['end 10:00 A']); assert.deepEqual(what(c.reminders(setup, counts, ['b'], at('14:30'))), ['count 14:00 B']); assert.deepEqual(what(c.reminders(setup, {}, ['a'], at('10:30', '2027-01-01'))), []);
+  const f = c.finalReport(setup, counts, [{ state: 'open', kind: 'medical', roomName: 'A' }]); assert.equal(f.total.present, 36); assert.equal(f.cats[0].rate, 90); assert.equal(f.cats[0].absent, 4); assert.deepEqual(c.reportLines(f).papers, ['Room A, Primary: 1 paper missing']);
+  const text = c.reportText(setup, counts); assert.match(text, /NOT FINAL: 2 categories not counted, 3 script counts missing/); assert.match(text, /Primary: 36 of 40 \(90%\)/); assert.match(text, /^Present: 36$/m, 'no share of seats while rooms are missing');
+});
 test('rolls and rooms are found however they are written', () => {
   assert.deepEqual(c.parseRoll('114 462'), { cat: null, roll: 114462 }); assert.deepEqual(c.parseRoll('HS ১১৪,৪৬২'), { cat: 'HS', roll: 114462 });
   for (const q of ['s401', '৪০১', 'S-401', 's 401', '4th fl', '']) assert.ok(c.finds(['S 401', '4th Floor'], q), q);

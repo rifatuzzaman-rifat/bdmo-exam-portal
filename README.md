@@ -130,6 +130,19 @@ After an exam, volunteers bring each room's answer scripts to the control room. 
 - **Handover list** under **Print & files** prints the result for signing. The master CSV and room sheets include it too.
 - Extra questions are not counted again. The volunteer's **Returned** is enough.
 
+## Which exam
+On exam day **Live counts** shows only the rooms and categories of the last exam that has started. The buttons at the top choose another exam or the whole day. A choice made by hand lasts until the next exam starts. On any other day it shows the whole day. Conflicts of every exam are always shown. Print pages and the CSV always have the whole day.
+
+35 minutes after a start, a line lists the rooms where Returned or Present is still empty, with the volunteer's name.
+
+## Reminders for volunteers
+20 minutes after the start, a volunteer's page says which of their rooms to count, and it stays until Returned and Present are filled in. When the exam ends, it says to take the scripts to the control room. The phone buzzes and makes no sound. iPhones do not buzz.
+
+The page must be open. A locked phone shows the reminder when the page is opened again. To practise on another day, open `report.html?at=10:25` or `admin.html?at=10:40`: the page then behaves as at that time on exam day.
+
+## Final report
+**Print & files > Final report** has attendance by category, papers and scripts that do not match, and help requests. It says NOT FINAL until everything is counted. **Send as a message** makes a short text for a chat. The room notes are only on the printed page.
+
 ## Who is working
 The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Seat helper phones are not listed, because that page has no sign-in.
 

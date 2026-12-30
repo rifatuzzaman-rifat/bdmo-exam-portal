@@ -2,12 +2,16 @@
 import { shortId } from './approve.js';
 import { roomNews } from './assign.js';
 import { compare, appear } from './motion.js';
-import { finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { dhakaNow, finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 export const shown = (n) => (n === null ? '—' : String(n));
 export const timeOf = (ms) => stamp(ms).slice(11);
+
+// report.html?at=10:25 and admin.html?at=10:25 behave as at that time on exam day, for training.
+const testAt = /^([01]\d|2[0-3]):[0-5]\d$/.exec(new URLSearchParams(location.search).get('at') || '')?.[0];
+export const examNow = (setup) => (testAt ? { date: setup.event.date, at: +testAt.slice(0, 2) * 60 + +testAt.slice(3) } : dhakaNow());
 
 // Redrawing while a finger is down would swallow the tap, so wait until it lifts.
 let down = false, waiting = null;
@@ -206,7 +210,7 @@ document.addEventListener('click', (e) => {
 });
 
 let alerts = '', current = null;
-export function drawStatus(store) {
+export function drawStatus(store, more = '') {
   current = store;
   const n = store.unsent().length, stuck = store.blocked().length, el = $('#status');
   const rooms = `${n} ${n === 1 ? 'room' : 'rooms'} not sent`;
@@ -226,6 +230,8 @@ export function drawStatus(store) {
   if (store.setupClash && store.open) a.push('<p class="banner bad"><b>This device shows a different seat plan than everyone else.</b> Open Rooms &amp; times and choose which plan to use.</p>');
   if (!store.configured) a.push('<p class="banner">Live sync is not set up yet. Counts stay on this device. Share them as a file.</p>');
   if (store.frozen && store.open) a.push(`<p class="banner warn"><b>Counts are locked by the superadmin.</b> You can read them but not change them.${n ? ' Counts that are not sent stay on this device, and send if the counts are reopened. Do not clear this browser.' : ''}</p>`);
+  if (testAt && store.open) a.push(`<p class="banner warn"><b>Test time ${testAt}.</b> The page behaves as at this time on exam day. Counts are real.</p>`);
+  a.push(more);
   a.push(roomNews(store));
   a.push(messageBanner(store));
   // Drawn only when it changes, so that a tap on the message is never lost.
@@ -318,6 +324,10 @@ export function joinCard(el, store, role, onSuper) {
   return draw;
 }
 
+export async function shareText(text) {
+  if (navigator.share) { try { await navigator.share({ text }); return ''; } catch (e) { if (e.name === 'AbortError') return ''; } }
+  try { await navigator.clipboard.writeText(text); return 'Copied. Paste it into your chat.'; } catch { return 'This browser cannot copy it. Print the report instead.'; }
+}
 export function download(name, text, type) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
