@@ -1,14 +1,18 @@
 // Keeps this device's copy, and syncs it with Firestore when it can.
 // Every change is written to the device first. A room is "unsent" while the
 // device holds anything the server's last known copy does not.
-import { cleanSetup, mergeRoom, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp, cleanState, NO_STATE, countChanges, planChanges, logText, restoreEdits, publicPlan } from './core.js';
+import { cleanSetup, mergeRoom, mergeCounts, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp, cleanState, NO_STATE, countChanges, planChanges, logText, restoreEdits, publicPlan } from './core.js';
 import { firebaseConfig as realConfig } from './config.js';
 import { getPlan, liveUrl, testing } from './plan.js';
 
 const config = testing ? { apiKey: 'demo', projectId: 'demo-bdmo', appId: 'demo' } : realConfig;
 
 const K = { setup: 'bdmo.setup', who: 'bdmo.who', unsentSetup: 'bdmo.setupUnsent', counts: 'bdmo.counts.', remote: 'bdmo.remote.', help: 'bdmo.help.', state: 'bdmo.state', assign: 'bdmo.assign', mine: 'bdmo.myrooms' };
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+// What this browser refused to store, because it is full or blocked. It is used from here and stored as soon as there is room.
+const unsaved = new Map();
+const load = (k, d) => { try { return JSON.parse(unsaved.get(k) ?? localStorage.getItem(k)) ?? d; } catch { return d; } };
+const drop = (k) => { unsaved.delete(k); try { localStorage.removeItem(k); } catch { /* blocked */ } };
+const storedKeys = () => { let a = []; try { a = Object.keys(localStorage); } catch { /* blocked */ } return [...new Set([...a, ...unsaved.keys()])]; };
 
 export function createStore({ page }) {
   // The room report keeps its own copy of the plan. A change that somebody left unsent on the control room
@@ -21,7 +25,7 @@ export function createStore({ page }) {
   let inRoom = null; // the room this person works in, when they use the control room for both jobs
   let stopSetup = null, stopCounts = null, pushTimer = null, pushing = false, again = false;
   let status = config ? 'connecting' : 'files';
-  let problem = '', setupClash = null, storageFailed = false;
+  let problem = '', setupClash = null;
   // Who is working: a small extra that must never get in the way of the counts.
   const BEAT = 5 * 60000, BEATS_PER_HOUR = 40; // keeps 40 phones well inside the free daily limits
   let people = [], peopleState = 'off', stopPeople = null, clockGap = 0;
@@ -55,8 +59,19 @@ export function createStore({ page }) {
   };
 
   const save = (k, v) => {
-    try { localStorage.setItem(k, JSON.stringify(v)); storageFailed = false; } catch { storageFailed = true; }
+    const text = JSON.stringify(v);
+    try { localStorage.setItem(k, text); unsaved.delete(k); } catch { unsaved.set(k, text); }
   };
+  function saveAgain() {
+    if (!unsaved.size) return;
+    for (const [k, text] of [...unsaved]) {
+      const v = JSON.parse(text);
+      let disk = null;
+      try { disk = k.startsWith(K.counts) ? JSON.parse(localStorage.getItem(k)) : null; } catch { /* nothing readable there */ }
+      save(k, disk ? mergeCounts(disk, v) : v);
+    }
+    notify();
+  }
   // The control room and the room report each keep their own sign-in, so both can be open in one browser.
   const whoKey = page === 'control' ? 'bdmo.who.control' : K.who;
   const who = () => {
@@ -87,14 +102,14 @@ export function createStore({ page }) {
   const unsent = (e = eventId()) => Object.keys(counts(e)).filter((id) => isUnsent(e, id));
   const known = () => !!(assigned.rooms || assigned.rules);
   const toSend = (e = eventId()) => unsent(e).filter((id) => !known() || canEdit(id));
-  const allEvents = () => Object.keys(localStorage).filter((k) => k.startsWith(K.counts)).map((k) => k.slice(K.counts.length));
+  const allEvents = () => storedKeys().filter((k) => k.startsWith(K.counts)).map((k) => k.slice(K.counts.length));
 
   // ----- setup -----
   function useSetup(s) {
     const changedEvent = s.event.id !== eventId();
     setup = s;
     save(setupKey, s);
-    if (changedEvent && db && uidNow) { listenCounts(); listenPeople(); listenHelp(); beat(); }
+    if (changedEvent && db && uidNow) { stopMine(); listenMine(); listenCounts(); listenPeople(); listenHelp(); beat(); }
   }
   async function loadSitePlan(update) {
     return getPlan(update);
@@ -131,7 +146,7 @@ export function createStore({ page }) {
       });
       if (result.theirs) { setupClash = result.theirs; notify(); return; }
       setupClash = null;
-      if (JSON.stringify(setup) === sending) { localStorage.removeItem(K.unsentSetup); useSetup(result.setup); }
+      if (JSON.stringify(setup) === sending) { drop(K.unsentSetup); useSetup(result.setup); }
       else { save(K.unsentSetup, { base: result.setup.rev }); setTimeout(pushSetup, 500); }
       notify();
     } catch (e) {
@@ -141,33 +156,50 @@ export function createStore({ page }) {
   }
   // The seat plan was locked before this change was sent, so go back to the shared one.
   function dropPlan() {
-    localStorage.removeItem(K.unsentSetup);
+    drop(K.unsentSetup);
     setupClash = null; planRefused = true;
     if (serverSetup) useSetup(serverSetup);
     notify();
   }
   function settleSetup(keepMine) {
     if (keepMine) return pushSetup(true);
-    localStorage.removeItem(K.unsentSetup);
+    drop(K.unsentSetup);
     useSetup(setupClash);
     setupClash = null;
     notify();
   }
 
   // ----- live connection -----
-  function onError(e) {
+  let asking = false;
+  // Does the server let this person read? true, false, or null when it cannot be reached.
+  const mayRead = () => fb.runTransaction(db, (t) => t.get(fb.doc(db, 'portal', 'current'))).then(() => true, (e) => (denied(e) ? false : null));
+  async function askAgain(e) {
+    if (asking) return;
+    asking = true;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    const yes = await mayRead();
+    asking = false;
+    if (yes === false && uidNow) onError(e, true);
+  }
+  function onError(e, sure = false) {
     const code = String(e?.code || '');
+    // New rules reach Firebase's computers one by one, so a person who was let in is asked about once more
+    // before this phone forgets the sign-in, which it could not get back offline.
+    if (denied(e) && who().ok && !sure) return void askAgain(e);
     if (denied(e)) return setStatus('needcode', who().role === 'super' ? 'This account is not a superadmin any more, or the sign-in ended. Sign in again.' : who().role ? 'You need to sign in again. Enter the current code.' : '');
     if (code.includes('resource-exhausted')) return setStatus('offline', 'The free daily limit was reached. Counts stay on this device. Use backup files.');
     setStatus('offline');
   }
   const fresh = (snap) => { if (!snap.metadata.fromCache) letIn(); else if (status === 'live') setStatus('offline'); };
 
-  async function connect() {
+  // On a slow line this takes longer than the next try, so everybody waits for the same one.
+  let connecting = null, tries = 0;
+  const connect = () => (connecting ||= reach().finally(() => { connecting = null; }));
+  async function reach() {
     if (!config) return;
     try {
       if (!fb) {
-        const mod = await import('./vendor/firebase.js');
+        const mod = await import(`./vendor/firebase.js${tries++ ? `?${tries}` : ''}`); // some browsers remember a failed try
         const app = page === 'control' ? mod.initializeApp(config, 'control') : mod.initializeApp(config);
         auth = mod.getAuth(app);
         db = mod.initializeFirestore(app, {});
@@ -258,6 +290,7 @@ export function createStore({ page }) {
   function stopData() {
     for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopWaiting, stopAssign, stopVolunteers]) f?.();
     stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopWaiting = stopAssign = stopVolunteers = null;
+    stopMine();
     helpDocs = []; people = []; waiting = []; volunteers = []; locksOn = assignState = 'unknown';
   }
   function stopAll() {
@@ -274,10 +307,12 @@ export function createStore({ page }) {
       assigned = { rooms: Object.fromEntries(snap.docs.map((d) => { const x = d.data({ serverTimestamps: 'estimate' }); return [d.id, { uid: String(x.uid || ''), name: String(x.name || ''), by: String(x.by || ''), at: x.at?.toMillis?.() || 0 }]; })) };
       assignState = 'on';
       save(K.assign, assigned);
-      notify(); beat(); pushSoon();
-    }, (e) => {
+      listenMine(); notify(); beat(); pushSoon();
+    }, async (e) => {
       stopAssign = null; assignRetry = Date.now() + 60000;
       if (!denied(e)) return;
+      // Only when the sign-in is right does this mean old rules. Otherwise keep the list this phone has.
+      if (!(await mayRead())) { assignRetry = Date.now() + 10000; return; }
       assignState = 'rules'; assigned = { rules: true };
       save(K.assign, assigned);
       notify(); pushSoon();
@@ -415,6 +450,21 @@ export function createStore({ page }) {
     putRemote(e, id, mergeRoom(remote(e)[id], room));
     putRoom(e, id, room);
   }
+  // A volunteer's own rooms are always kept on the phone, so that what others already filled in, such as
+  // Sent, is there when the internet goes before the room was opened.
+  const mineOn = new Map();
+  function stopMine() { for (const f of mineOn.values()) f(); mineOn.clear(); }
+  function listenMine() {
+    if (page !== 'volunteer' || !db || !uidNow || !cleared || !eventId()) return;
+    const e = eventId(), want = new Set(myRooms());
+    for (const [id, f] of mineOn) if (!want.has(id)) { f(); mineOn.delete(id); }
+    for (const id of want) {
+      if (mineOn.has(id)) continue;
+      mineOn.set(id, fb.onSnapshot(fb.doc(db, 'events', e, 'counts', id), (snap) => {
+        if (snap.exists()) { takeRemote(e, id, snap.data()); notify(); pushSoon(); }
+      }, (x) => { mineOn.delete(id); onError(x); }));
+    }
+  }
   function listenCounts() {
     stopCounts?.(); stopCounts = null;
     if (!db || !uidNow || !scope || !eventId()) return;
@@ -478,6 +528,7 @@ export function createStore({ page }) {
   const cleanJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   setInterval(() => {
+    saveAgain();
     if (!config) return;
     if (!fb || (!uidNow && !out())) return void connect();
     if (!stopMe && uidNow && who().role !== 'super' && navigator.onLine && Date.now() > meRetry) listenMe();
@@ -488,6 +539,7 @@ export function createStore({ page }) {
     if (out() || !navigator.onLine) return;
     if (!stopLocks && Date.now() > locksRetry) listenLocks();
     if (!stopAssign && Date.now() > assignRetry) listenAssign();
+    listenMine();
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
     if (planUnsent() && !setupClash) pushSetup();
@@ -692,7 +744,7 @@ export function createStore({ page }) {
     subscribe: (f) => listeners.add(f),
     get status() { return status; },
     get problem() { return problem; },
-    get storageFailed() { return storageFailed; },
+    get storageFailed() { return unsaved.size > 0; },
     get setup() { return setup; },
     get setupClash() { return setupClash; },
     get setupUnsent() { return !!planUnsent(); },
@@ -725,6 +777,8 @@ export function createStore({ page }) {
     unsent: () => toSend(),
     blocked: () => { const go = new Set(toSend()); return unsent().filter((id) => !go.has(id)); },
     holder, canEdit,
+    // Offline, and nothing about this room ever reached this phone.
+    unseen: (id) => !!config && status !== 'live' && !remote()[id] && !counts()[id],
     // Is this page held to assigned rooms?
     get limited() { return !!config && page === 'volunteer' && !assigned.rules; },
     get assignState() { return assignState; },
@@ -761,6 +815,8 @@ export function createStore({ page }) {
     },
     setName(name) { save(whoKey, { ...who(), name: name.trim().slice(0, 60) }); notify(); },
     async join(name, role, code) {
+      // Firebase waits for ever on a dead line. Without knowing the old answer, an approval could be lost.
+      const soon = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20000))]);
       const before = load(whoKey, {}), mine = { name: name.trim().slice(0, 60) };
       save(whoKey, { ...before, ...mine });
       if (navigator.onLine && !fb) await connect();
@@ -768,12 +824,12 @@ export function createStore({ page }) {
       try {
         if (auth.currentUser && !auth.currentUser.isAnonymous) { stopAll(); save(whoKey, mine); await fb.signOut(auth); }
         if (!auth.currentUser) await fb.signInAnonymously(auth);
-        const ref = fb.doc(db, 'members', auth.currentUser.uid), old = await fb.getDoc(ref).then((x) => x.data(), () => null);
+        const ref = fb.doc(db, 'members', auth.currentUser.uid), old = (await soon(fb.getDoc(ref))).data();
         const me = { ...mine, role, code: code.trim(), at: fb.serverTimestamp() };
         const same = old?.state === 'approved' && old.role === role && old.code === me.code;
-        try { await fb.setDoc(ref, { ...me, state: same ? 'approved' : 'waiting' }); } catch (e) {
+        try { await soon(fb.setDoc(ref, { ...me, state: same ? 'approved' : 'waiting' })); } catch (e) {
           if (!denied(e) || removed) throw e;
-          await fb.setDoc(ref, me); // rules from before approvals existed do not know "state"
+          await soon(fb.setDoc(ref, me)); // rules from before approvals existed do not know "state"
         }
       } catch (e) {
         const c = String(e?.code || '');
@@ -814,8 +870,10 @@ export function createStore({ page }) {
       if (otherEvent) {
         // Volunteers receive the baseline this way. The control room must not lose its own event.
         if (page === 'control' && setup.rev > 0) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
+        // Once the shared plan has arrived, an old file must not take this phone back to another event.
+        if (serverSetup) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
         useSetup(b.setup);
-      } else if (b.setup.rev > setup.rev && !planUnsent() && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
+      } else if (b.setup.rev > setup.rev && !(page === 'volunteer' && serverSetup) && !planUnsent() && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
       const before = countConflicts();
       let changed = 0;
       for (const [id, r] of Object.entries(b.counts)) {
