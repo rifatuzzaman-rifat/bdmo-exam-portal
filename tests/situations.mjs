@@ -109,6 +109,17 @@ await test('the control room sees the exam that is running, and sends the final 
   await page.click('[data-tab=files]'); await page.click('[data-do=sendreport]'); await page.waitForFunction(() => /NOT FINAL/.test(window.shared)); await page.click('[data-do=p-final]'); await page.waitForFunction(() => /students present[\s\S]*Question papers that do not match/i.test(window.printed));
   if (process.env.SHOTS) { await page.setViewportSize({ width: 794, height: 1123 }); await page.emulateMedia({ media: 'print' }); await page.screenshot({ path: `${process.env.SHOTS}/final.png` }); }
 });
+await test('the exam filter also works in Assign rooms, Room report and the printed pages', async (who) => {
+  const v = await who('volunteer', ['s-402', 's-303']), { page } = await who('control'), rooms = (sel) => page.locator(sel).count(); await page.addInitScript(() => { window.print = () => { window.printed = document.querySelector('#print').innerText; }; });
+  await page.goto(`${base}/admin.html?at=10:40`); await page.click('[data-tab=assign]'); await page.locator('[data-assign="s-402"]').waitFor(); await has(page, '#assign [aria-pressed=true]', '10:00 AM');
+  assert.equal(await rooms('[data-assign="s-303"]'), 0); await has(page, '#assign .banner', 'of the other exam'); await page.fill('[data-assign-search]', '303'); await page.locator('[data-assign="s-303"]').waitFor(); await page.fill('[data-assign-search]', '');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assign-exam.png` });
+  await page.click('[data-unassign-all]'); await page.waitForFunction(() => document.querySelector('[data-assign="s-402"]')?.value === ''); await page.click('#assign [data-exam=all]'); await page.waitForFunction((id) => document.querySelector('[data-assign="s-303"]')?.value === id, v.id);
+  await page.click('#assign [data-exam="14:00"]'); await page.click('[data-tab=work]'); await has(page, '#workrooms [aria-pressed=true]', '2:00 PM'); assert.equal(await rooms('#workrooms [href="#s-402"]'), 0); assert.equal(await rooms('#workrooms [href="#s-303"]'), 1); await page.fill('[data-search]', '402'); await page.locator('#workrooms [href="#s-402"]').waitFor();
+  await page.click('[data-tab=files]'); const print = async (what, exam) => { await page.click(`[data-print-exam="${exam}"]`); await page.evaluate(() => { window.printed = ''; }); await page.click(`[data-do=${what}]`); await page.waitForFunction(() => window.printed); return page.evaluate(() => window.printed); };
+  for (const what of ['p-sum', 'p-check', 'p-all', 'p-blank']) { const am = await print(what, '10:00'); assert.match(am, /Only the 10:00 AM exam: Primary, Secondary/, what); assert.ok(am.includes('S 402') && !am.includes('S 303'), what); const day = await print(what, 'all'); assert.ok(!/Only the/.test(day) && day.includes('S 303'), what); }
+  await page.setViewportSize({ width: 390, height: 844 }); for (const t of ['assign', 'work', 'check', 'files']) { await page.click(`[data-tab=${t}]`); await pause(400); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, `${t} scrolls sideways`); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/f-${t}.png` }); }
+});
 await browser.close(); await env.cleanup(); server.close();
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');
 process.exitCode = failed ? 1 : 0;

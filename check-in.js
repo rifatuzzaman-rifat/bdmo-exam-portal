@@ -48,7 +48,7 @@ export function checkIn(el, store) {
     const n = (s) => here.filter((u) => u.state === s).length, open = here.find((u) => u.room.id === openRoom);
     const list = here.filter((u) => FILTERS[filter][1](u) && finds([u.room.name, u.room.where], query));
     const catsAt = (s) => CATS.filter((c) => all.some((u) => u.start === s && u.rows.some((r) => r.cat === c))).map((c) => CAT_NAME[c]).join(', ');
-    paint(el, `${v.starts.length > 1 ? `<div class="chips">${v.starts.map((s) => `<button data-ci-start="${s}" aria-pressed="${s === v.start}">${s ? clock(s, 'en') : 'No time set'} ${catsAt(s)}</button>`).join('')}</div>` : ''}
+    paint(el, `${v.starts.length > 1 ? `<div class="exams"><div class="chips" role="group" aria-label="Which exam">${v.starts.map((s) => `<button data-ci-start="${s}" aria-pressed="${s === v.start}">${s ? clock(s, 'en') : 'No time set'} ${catsAt(s)}</button>`).join('')}</div></div>` : ''}
       <div class="tiles"><div class="tile main"><span>Rooms received and matching</span><b data-live="ok">${n('ok')} of ${here.length}</b><progress data-live="bar" max="${here.length || 1}" value="${n('ok')}"></progress></div>
         <div class="tile ${n('bad') ? 'bad' : ''}"><span>Do not match</span><b data-live="bad">${n('bad')}</b></div><div class="tile"><span>Still to come</span><b data-live="left">${n('waiting')}</b></div></div>
       ${open ? card(open) : ''}

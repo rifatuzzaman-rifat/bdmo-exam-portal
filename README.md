@@ -131,7 +131,9 @@ After an exam, volunteers bring each room's answer scripts to the control room. 
 - Extra questions are not counted again. The volunteer's **Returned** is enough.
 
 ## Which exam
-On exam day **Live counts** shows only the rooms and categories of the last exam that has started. The buttons at the top choose another exam or the whole day. A choice made by hand lasts until the next exam starts. On any other day it shows the whole day. Conflicts of every exam are always shown. Print pages and the CSV always have the whole day.
+On exam day **Live counts**, **Assign rooms** and **Room report** show only the rooms and categories of the last exam that has started. The buttons at the top choose another exam or the whole day. A choice made by hand lasts until the next exam starts. On any other day it shows the whole day. Conflicts of every exam are always shown. A search in Assign rooms or Room report looks at every room.
+
+An assignment belongs to the room. If one room is used in both exams, the same volunteer has it both times. **Handover** has its own buttons, because it does not change while a room is open. **Print & files** prints the whole day unless one exam is chosen there, and then the paper says which. The final report and the CSV always have the whole day.
 
 35 minutes after a start, a line lists the rooms where Returned or Present is still empty, with the volunteer's name.
 

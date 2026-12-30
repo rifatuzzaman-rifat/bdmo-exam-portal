@@ -1,9 +1,10 @@
 import { createStore } from './sync.js';
-import { sessionsOf, startedLast, reminders, reportText, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { sessionsOf, reminders, reportText, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, saveTyped, examNow, shareText, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { approvals } from './approve.js';
 import { assignDesk } from './assign.js';
+import { examShown, examChips, chooseExam, catsOf } from './exams.js';
 import { checkIn } from './check-in.js';
 import { superDesk } from './super.js';
 import { appear } from './motion.js';
@@ -17,7 +18,7 @@ const drawApprovals = approvals($('#approve'), store);
 const drawHelp = helpDesk($('#help'), store);
 // The volunteer's part, for people who do both jobs.
 const work = roomEditor($('#workroom'), store, { control: true });
-const drawWorkRooms = roomPicker($('#workrooms'), store);
+const drawWorkRooms = roomPicker($('#workrooms'), store, { exams: true });
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
@@ -25,7 +26,7 @@ const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { saveTyped(); if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash === '#superadmin' ? 'super' : location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
-let exam = null, sent = ''; // which exam Live counts shows, if somebody chose it
+let sent = '', printExam = 'all'; // printed pages have the whole day, unless somebody chooses one exam here
 let view = '', sendingPlan = 0;
 let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
@@ -56,14 +57,6 @@ const FILTERS = {
   idle: ['Not started', (r) => !r.started],
 };
 const ago = (n) => (n < 1 ? 'just now' : n < 60 ? `${n} min ago` : `${Math.floor(n / 60)} h ${n % 60} min ago`);
-// On exam day Live counts follows the clock. A choice made by hand lasts until the next exam starts.
-function examNowShown() {
-  const list = sessionsOf(store.setup), now = examNow(store.setup);
-  const auto = list.length > 1 && now.date === store.setup.event.date ? startedLast(list.map((s) => s.start), now.date, now) : 'all';
-  if (exam && (exam.auto !== auto || (exam.v !== 'all' && !list.some((s) => s.start === exam.v)))) exam = null;
-  const v = exam?.v ?? auto;
-  return { list, auto, v, cats: v === 'all' ? CATS : list.find((s) => s.start === v).cats };
-}
 // Rooms that should have been counted by now, in case a volunteer's phone is in a pocket.
 function lateCard() {
   if (store.frozen) return '';
@@ -85,11 +78,11 @@ function teamCard(rooms, shown) {
 }
 
 function drawLive() {
-  const ex = examNowShown(), day = summarize(store.setup, store.counts), sum = ex.v === 'all' ? day : summarize(store.setup, store.counts, ex.cats), t = sum.total;
+  const ex = examShown(store), day = summarize(store.setup, store.counts), sum = ex.v === 'all' ? day : summarize(store.setup, store.counts, ex.cats), t = sum.total;
   const done = sum.rooms.filter((r) => r.complete).length, late = checkIns(store.setup, store.counts).filter((u) => u.state === 'bad');
   const line = (name, x) => `<tr><th scope="row">${name}</th><td>${x.seats}</td><td>${x.sent}</td><td>${x.returned}</td><td>${x.present}</td><td>${x.used}</td><td class="${x.unaccounted ? 'bad' : ''}">${x.unaccounted}</td></tr>`;
   const rooms = sum.rooms.filter(FILTERS[filter][1]);
-  paint($('#live'), `${ex.list.length > 1 ? `<div class="exams"><div class="chips" role="group" aria-label="Which exam">${ex.list.map((s) => `<button data-exam="${s.start}" aria-pressed="${ex.v === s.start}">${clock(s.start, 'en')} ${s.cats.map((c) => CAT_NAME[c]).join(', ')}</button>`).join('')}<button data-exam="all" aria-pressed="${ex.v === 'all'}">Whole day</button></div>${ex.v !== ex.auto ? '<button class="link" data-exam="">Follow the clock</button>' : ''}</div>` : ''}
+  paint($('#live'), `${examChips(ex)}
     ${lateCard()}<div class="tiles">
       <div class="tile main"><span>Rooms complete</span><b data-live="done">${done} of ${sum.rooms.length}</b><progress data-live="bar" max="${sum.rooms.length || 1}" value="${done}"></progress></div>
       <div class="tile ${t.unaccounted ? 'bad' : ''}"><span>Unaccounted papers</span><b data-live="un">${t.unaccounted}</b></div>
@@ -219,10 +212,11 @@ const setPath = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); l
 
 // ----- print and files -----
 function drawFiles() {
-  const c = summarize(store.setup, store.counts).conflicts;
+  const c = summarize(store.setup, store.counts).conflicts, list = sessionsOf(store.setup);
+  if (!list.some((s) => s.start === printExam)) printExam = 'all';
   paint($('#files'), `${c ? `<p class="banner bad">${c} ${c === 1 ? 'conflict is' : 'conflicts are'} not settled. Printed pages will carry a warning.</p>` : ''}
     <div class="card"><h2>Print or save as PDF</h2><p class="quiet">Choose "Save as PDF" in the print screen to keep a file.</p>
-      <div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover list</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
+      ${examChips({ list, v: printExam }, 'print-exam')}<div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover list</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
     <div class="card"><h2>Final report</h2><p class="quiet">Attendance by category, papers and scripts that do not match, and help requests. It says "not final" until everything is counted. The printed page also has the notes from the rooms, so read them before you share it.</p>
       <div class="row"><button class="primary" data-do="p-final">Print or save as PDF</button><button data-do="sendreport">Send as a message</button></div>${sent ? `<p class="banner">${esc(sent)}</p>` : ''}</div>
     <div class="card"><h2>Spreadsheet</h2><div class="row"><button data-do="csv">Save master CSV</button></div></div>
@@ -254,6 +248,7 @@ const draw = redraw(() => {
   if (dialog.open) editor.draw();
 });
 
+const printCats = () => catsOf(sessionsOf(store.setup), printExam);
 const actions = {
   fill() {
     const n = Number(toLatinDigits(extra).trim() || 0);
@@ -282,13 +277,13 @@ const actions = {
   theirs() { store.settleSetup(false); dirty = false; draft = freshDraft(); },
   mine: () => store.settleSetup(true),
   'p-one': () => printPages(roomSheets(store.setup, store.counts, [work.id], (id) => store.configured && store.isUnsent(id))),
-  'p-sum': () => printPages(summaryPages(store.setup, store.counts)),
+  'p-sum': () => printPages(summaryPages(store.setup, store.counts, { cats: printCats() })),
   'p-final': () => printPages(finalPage(store.setup, store.counts, store.help, store.configured && store.helpState === 'on')),
   async sendreport() { sent = await shareText(reportText(store.setup, store.counts, store.help)); },
-  'p-check': () => printPages(checkPages(store.setup, store.counts)),
-  'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true })),
-  'p-all': () => printPages(roomSheets(store.setup, store.counts)),
-  'p-blank': () => printPages(roomSheets(store.setup, {})),
+  'p-check': () => printPages(checkPages(store.setup, store.counts, printCats())),
+  'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true, cats: printCats() })),
+  'p-all': () => printPages(roomSheets(store.setup, store.counts, null, undefined, printCats())),
+  'p-blank': () => printPages(roomSheets(store.setup, {}, null, undefined, printCats())),
   csv: () => download(fileName(store, 'master', 'csv'), masterCsv(store.setup, store.counts), 'text/csv'),
   share: () => shareBackup(store),
   save: () => saveBackup(store),
@@ -296,10 +291,11 @@ const actions = {
 
 document.querySelector('main').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
+  if (b && 'exam' in b.dataset) { chooseExam(store, b.dataset.exam); draw(); return; }
   if (!b || b.closest('#workroom, #askhelp, #super, #join, #approve, #assign')) return; // these handle their own buttons
   const d = b.dataset;
   if (d.tab) { tab = d.tab; results = []; sent = ''; planMessage = null; draw(); }
-  else if ('exam' in d) { exam = d.exam ? { v: d.exam, auto: examNowShown().auto } : null; draw(); }
+  else if (d.printExam) { printExam = d.printExam; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }
   else if (d.open !== undefined) { editor.open(d.open); dialog.showModal(); }
   else if (d.pick) store.setValue(d.room, d.pick, d.v === '' ? null : +d.v, d.seen.split(' '));

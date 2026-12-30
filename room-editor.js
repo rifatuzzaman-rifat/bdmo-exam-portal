@@ -1,8 +1,9 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
 import { shortId } from './approve.js';
 import { roomNews } from './assign.js';
+import { examShown, examChips, timesOf } from './exams.js';
 import { compare, appear } from './motion.js';
-import { dhakaNow, finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { sessionsOf, dhakaNow, finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -159,15 +160,16 @@ export function roomEditor(el, store, { control = false } = {}) {
 }
 
 // The list of rooms to choose from. Each one links to #room-id.
-export function roomPicker(el, store) {
+export function roomPicker(el, store, { exams = false } = {}) {
   let query = '';
   const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
   function draw() {
     const rooms = allRooms(store.setup, store.counts).filter((r) => finds([r.name, r.where], query));
+    const list = sessionsOf(store.setup);
     const card = (r) => {
         const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
         const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
+        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small>${list.length > 1 && cats.length ? `<small>${timesOf(list, cats)}</small>` : ''}<span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
     };
     const search = `<input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">`;
     if (store.limited) {
@@ -176,9 +178,12 @@ export function roomPicker(el, store) {
         <h2>Other rooms</h2><p class="quiet">You can look at these but not change them.</p>${search}<div class="roomgrid">${rest.map(card).join('') || '<p>No room matches.</p>'}</div>`);
       return;
     }
+    // A search looks at every room, so a room of the other exam is never "missing".
+    const ex = exams ? examShown(store) : null;
+    const here = ex && !query.trim() && ex.v !== 'all' ? rooms.filter((r) => roomCats(r, store.room(r.id)).some((c) => ex.cats.includes(c))) : rooms;
     paint(el, `<h2>Choose your room</h2>
-      ${search}
-      <div class="roomgrid">${rooms.map(card).join('') || '<p>No room matches.</p>'}</div>`);
+      ${ex ? examChips(ex) : ''}${search}
+      <div class="roomgrid">${here.map(card).join('') || '<p>No room matches.</p>'}</div>`);
   }
   el.addEventListener('input', (e) => { if ('search' in e.target.dataset) { query = e.target.value; draw(); } });
   return draw;
