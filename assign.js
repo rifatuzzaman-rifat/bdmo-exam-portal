@@ -4,13 +4,13 @@ import { paint } from './room-editor.js';
 import { shortId } from './approve.js';
 
 export function assignDesk(el, store) {
-  let error = '', busy = '', query = '';
+  let error = '', busy = null, query = '';
   const roomName = (id) => store.setup.rooms.find((r) => r.id === id)?.name || id;
   // Two people can have the same name, and then the number on their request tells them apart.
   const nameOf = (p, all) => `${p.name || 'Unknown'}${all.filter((x) => x.name === p.name).length > 1 ? ` (${shortId(p.id)})` : ''}`;
   function draw() {
     if (store.assignState !== 'on') {
-      paint(el, `<div class="card"><h2>Assign rooms</h2><p class="${store.assignState === 'rules' ? 'banner warn' : 'quiet'}">${store.assignState === 'rules' ? 'To turn this on, publish the newest security rules in Firebase. It starts within a minute. Until then every volunteer can change every room.' : store.configured ? 'Loading. This needs internet.' : 'This needs the live connection to Firebase.'}</p></div>`);
+      paint(el, `<div class="card"><h2>Assign rooms</h2><p class="${store.assignState === 'rules' ? 'banner warn' : store.configured && navigator.onLine ? 'quiet wait' : 'quiet'}">${store.assignState === 'rules' ? 'To turn this on, publish the newest security rules in Firebase. It starts within a minute. Until then every volunteer can change every room.' : store.configured ? 'Loading. This needs internet.' : 'This needs the live connection to Firebase.'}</p></div>`);
       return;
     }
     const people = store.volunteers, rooms = store.setup.rooms, off = busy ? 'disabled' : '';
@@ -18,7 +18,7 @@ export function assignDesk(el, store) {
     const empty = rooms.filter((r) => !store.holder(r.id)), q = query.trim().toLowerCase();
     const list = rooms.filter((r) => `${r.name} ${r.where} ${store.holder(r.id)?.name || ''}`.toLowerCase().includes(q));
     const free = people.filter((p) => !of(p.id).length);
-    paint(el, `<div class="card"><div class="cardhead"><h2>Assign rooms</h2><span class="pill ${empty.length ? 'warn' : 'ok'}">${rooms.length - empty.length} of ${rooms.length} assigned</span></div>
+    paint(el, `<div class="card"><div class="cardhead"><h2>Assign rooms</h2><span class="pill ${empty.length ? 'warn' : 'ok'}" data-live="assigned">${rooms.length - empty.length} of ${rooms.length} assigned</span></div>
       <p class="quiet">Only the assigned volunteer can change a room. Other volunteers can only look at it. The control room can work in every room. The volunteer gets a message when a room is assigned or removed.</p>
       ${people.length ? '' : '<p class="banner warn">No volunteer is approved yet. They must sign in first.</p>'}${error ? `<p class="banner bad">${esc(error)}</p>` : ''}
       <input type="search" data-keep="assign.search" data-assign-search placeholder="Room, floor or volunteer" aria-label="Search rooms to assign" value="${esc(query)}">
@@ -27,16 +27,16 @@ export function assignDesk(el, store) {
         return `<li class="${h ? '' : 'none'}"><label><span><b>${esc(r.name)}</b> <small>${esc(r.where)}</small></span><select data-assign="${esc(r.id)}" aria-label="Volunteer for room ${esc(r.name)}" ${off}>
           <option value="">Nobody</option>${gone ? `<option value="${esc(h.uid)}" selected>${esc(h.name)} (not signed in)</option>` : ''}
           ${people.map((p) => { const n = of(p.id).length; return `<option value="${esc(p.id)}" ${h?.uid === p.id ? 'selected' : ''}>${esc(nameOf(p, people))}${n && h?.uid !== p.id ? `, ${n} ${n === 1 ? 'room' : 'rooms'}` : ''}</option>`; }).join('')}</select></label>
-          ${h ? `<small>By ${esc(h.by || 'Control room')}, ${stamp(h.at).slice(5)}</small>` : ''}</li>`;
+          ${busy?.has(r.id) ? '<small class="wait">Saving…</small>' : h ? `<small>By ${esc(h.by || 'Control room')}, ${stamp(h.at).slice(5)}</small>` : ''}</li>`;
       }).join('') || '<li>No room matches.</li>'}</ul></div>
       <div class="card"><div class="cardhead"><h2>Volunteers</h2>${free.length ? `<span class="pill warn">${free.length} without a room</span>` : ''}</div>
-        <ul class="people plain">${people.map((p) => { const mine = of(p.id); return `<li><b>${esc(nameOf(p, people))}</b><span class="row">${mine.map((r) => `<button data-unassign="${esc(r.id)}" aria-label="Remove room ${esc(r.name)} from ${esc(p.name)}" ${off}>${esc(r.name)} ✕</button>`).join('') || '<span class="pill">No room</span>'}</span></li>`; }).join('') || '<li>Nobody yet.</li>'}</ul>
+        <ul class="people plain">${people.map((p) => { const mine = of(p.id); return `<li><b>${esc(nameOf(p, people))}</b><span class="row">${mine.map((r) => `<button data-unassign="${esc(r.id)}" aria-label="Remove room ${esc(r.name)} from ${esc(p.name)}" data-in="${esc(p.id)} ${esc(r.id)}" ${off} ${busy?.has(r.id) ? 'aria-busy="true"' : ''}>${esc(r.name)} ✕</button>`).join('') || '<span class="pill">No room</span>'}</span></li>`; }).join('') || '<li>Nobody yet.</li>'}</ul>
         ${rooms.length - empty.length ? `<button data-unassign-all ${off}>Remove all assignments</button>` : ''}</div>`);
   }
   async function run(list) {
-    busy = '1'; error = ''; draw();
-    try { for (const [id, p] of list) await store.assign(id, p); } catch (x) { error = x.message; }
-    busy = ''; draw();
+    busy = new Set(list.map(([id]) => id)); error = ''; draw();
+    try { for (const [id, p] of list) { await store.assign(id, p); busy.delete(id); draw(); } } catch (x) { error = x.message; }
+    busy = null; draw();
   }
   el.addEventListener('input', (e) => { if ('assignSearch' in e.target.dataset) { query = e.target.value; draw(); } });
   el.addEventListener('change', async (e) => {

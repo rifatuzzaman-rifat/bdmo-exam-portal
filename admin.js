@@ -6,6 +6,7 @@ import { approvals } from './approve.js';
 import { assignDesk } from './assign.js';
 import { checkIn } from './check-in.js';
 import { superDesk } from './super.js';
+import { appear } from './motion.js';
 import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
@@ -24,6 +25,7 @@ const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash === '#superadmin' ? 'super' : location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
+let view = '', sendingPlan = 0;
 let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
 editor.onClose = () => dialog.close();
@@ -61,7 +63,7 @@ function teamCard(rooms) {
   return `<div class="card team"><div class="cardhead"><h2>Who is working</h2><span class="pill ${w.active ? 'ok' : ''}">${w.active} active now</span></div>
     ${w.crowded.map((c) => `<p class="banner warn">Room ${esc(c.room.name)} is open on ${c.names.length} phones: ${c.names.map(esc).join(', ')}. Ask one of them to stop, so the counts do not clash.</p>`).join('')}
     ${w.list.length ? `<ul class="people">${w.list.map((p) => `<li class="${p.active ? 'on' : ''}"><b>${esc(p.name)}</b><span>${p.room ? `Room ${byId.has(p.room) ? roomLink(byId.get(p.room)) : esc(p.room)}` : p.active ? 'Choosing a room' : 'No room open'}</span><small>${p.active ? 'Active now' : `Last seen ${ago(p.ago)}`}</small></li>`).join('')}</ul>`
-      : `<p class="quiet">${store.peopleState === 'loading' ? 'Loading…' : 'No volunteer has opened the room report yet.'}</p>`}
+      : `<p class="quiet ${store.peopleState === 'loading' ? 'wait' : ''}">${store.peopleState === 'loading' ? 'Loading…' : 'No volunteer has opened the room report yet.'}</p>`}
     ${w.empty.length ? `<details><summary>${w.empty.length} unfinished ${w.empty.length === 1 ? 'room' : 'rooms'} with nobody working</summary><div class="row">${w.empty.map(roomLink).join('')}</div></details>` : ''}</div>`;
 }
 
@@ -71,11 +73,11 @@ function drawLive() {
   const line = (name, x) => `<tr><th scope="row">${name}</th><td>${x.seats}</td><td>${x.sent}</td><td>${x.returned}</td><td>${x.present}</td><td>${x.used}</td><td class="${x.unaccounted ? 'bad' : ''}">${x.unaccounted}</td></tr>`;
   const rooms = sum.rooms.filter(FILTERS[filter][1]);
   paint($('#live'), `<div class="tiles">
-      <div class="tile main"><span>Rooms complete</span><b>${done} of ${sum.rooms.length}</b><progress max="${sum.rooms.length || 1}" value="${done}"></progress></div>
-      <div class="tile ${t.unaccounted ? 'bad' : ''}"><span>Unaccounted papers</span><b>${t.unaccounted}</b></div>
-      <div class="tile ${sum.conflicts ? 'bad' : ''}"><span>Conflicts to settle</span><b>${sum.conflicts}</b></div></div>
+      <div class="tile main"><span>Rooms complete</span><b data-live="done">${done} of ${sum.rooms.length}</b><progress data-live="bar" max="${sum.rooms.length || 1}" value="${done}"></progress></div>
+      <div class="tile ${t.unaccounted ? 'bad' : ''}"><span>Unaccounted papers</span><b data-live="un">${t.unaccounted}</b></div>
+      <div class="tile ${sum.conflicts ? 'bad' : ''}"><span>Conflicts to settle</span><b data-live="con">${sum.conflicts}</b></div></div>
     ${sum.conflicts ? `<div class="card"><h2>Settle conflicts</h2>${sum.rooms.filter((r) => r.conflicts.length).map((r) => r.conflicts.map((c) =>
-      `<div class="settle"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
+      `<div class="settle" data-in="${esc(r.id)} ${c.key}"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
     ${late.length ? `<div class="banner bad"><p><b>Answer scripts do not match the students present:</b> ${late.map((u) => esc(u.room.name)).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
@@ -87,8 +89,8 @@ function drawLive() {
     <div class="scroll"><table class="data rooms"><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Last change</th></tr></thead><tbody>
       ${rooms.map((r) => (r.rows.length ? r.rows : [null]).map((x, i, all) => `<tr class="${i ? '' : 'first'}">
         ${i ? '' : `<th scope="rowgroup" rowspan="${all.length}"><button class="link" data-open="${esc(r.id)}">${esc(r.name)}</button>${r.notes.length ? `<small>${r.notes.length} ${r.notes.length === 1 ? 'note' : 'notes'}</small>` : ''}</th>`}
-        ${x ? `<td>${catMark(x.cat)}${CAT_NAME[x.cat]}</td><td>${shown(x.seats)}</td><td>${shown(x.sent)}</td><td>${shown(x.returned)}</td><td>${shown(x.present)}</td><td>${shown(x.used)}</td>
-        <td class="${x.conflict || x.unaccounted ? 'bad' : x.unaccounted === 0 ? 'ok' : ''}">${x.conflict ? 'Conflict' : signed(x.unaccounted)}</td>` : '<td colspan="7">No category</td>'}
+        ${x ? `<td>${catMark(x.cat)}${CAT_NAME[x.cat]}</td><td>${shown(x.seats)}</td>${['sent', 'returned', 'present', 'used'].map((k) => `<td data-live="${esc(r.id)}.${x.cat}.${k}">${shown(x[k])}</td>`).join('')}
+        <td data-live="${esc(r.id)}.${x.cat}.un" class="${x.conflict || x.unaccounted ? 'bad' : x.unaccounted === 0 ? 'ok' : ''}">${x.conflict ? 'Conflict' : signed(x.unaccounted)}</td>` : '<td colspan="7">No category</td>'}
         ${i ? '' : `<td rowspan="${all.length}">${r.last ? `${esc(r.last.by)}<small>${timeOf(r.last.at)}</small>` : '—'}</td>`}</tr>`).join('')).join('') || '<tr><td colspan="9">No rooms here.</td></tr>'}
     </tbody></table></div>
     <div class="card"><h2>Fill in papers sent</h2><p class="quiet">For every category where Sent is still empty, set it to the number of seats plus spare papers.</p>
@@ -130,7 +132,7 @@ function drawPlan() {
           <td>${used ? '' : `<button class="link" data-del="${i}">Remove</button>`}</td></tr>`;
       }).join('')}</tbody></table></div><button data-do="addroom">Add a room</button></div>
     ${planMessage ? `<div class="banner ${planMessage.ok ? 'good' : 'bad'}">${planMessage.lines.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
-    ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan">Save plan${!store.configured ? '' : boss && wasPublished ? ' and send to volunteers and students' : ' and send to volunteers'}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
+    ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan" ${sendingPlan ? 'aria-busy="true"' : ''}>Save plan${!store.configured ? '' : boss && wasPublished ? ' and send to volunteers and students' : ' and send to volunteers'}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
     <div class="card"><h2>Start fresh counts</h2><p>Use this after a rehearsal or for the next regional. It keeps the rooms above, saves a backup file of the current counts, and starts everyone from zero.</p>
       <button data-do="fresh">Start fresh</button></div>`}`);
   if (locked) freeze($('#plan'), true, 'input, button:not([data-do=datajson], [data-do=csvsample])');
@@ -188,9 +190,8 @@ async function savePlan(change = (s) => s) {
   const saving = store.saveSetup(change(setup)); // on this device at once, online when it can
   dirty = false; draft = freshDraft();
   planMessage = { ok: true, lines: ['Plan saved.'] };
-  await saving;
-  await updateStudents();
-  draw();
+  sendingPlan++; draw();
+  try { await saving; await updateStudents(); } finally { sendingPlan--; draw(); }
   return true;
 }
 const setPath = (o, path, v) => { const ks = path.split('.'), last = ks.pop(); let x = o; for (const k of ks) x = x[k] ||= {}; x[last] = v; };
@@ -224,6 +225,9 @@ const draw = redraw(() => {
   drawHelp();
   store.work(myRoom());
   ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
+  const now = `${tab} ${tab === 'work' ? work.id || '' : ''}`;
+  if (view && view !== now) appear($(`#${tab}`)); // a new tab or room, not a redraw
+  view = now;
   if (dialog.open) editor.draw();
 });
 

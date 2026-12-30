@@ -2,6 +2,7 @@
 // choose the categories, so most of the time the volunteer only types a roll number.
 import { CATS, CAT_NAME, CAT_NAME_BN, catMark, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
 import { getPlan } from './plan.js';
+import { appear } from './motion.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড', home: 'প্রথম পাতা',
@@ -83,7 +84,7 @@ function drawResult(s) {
       else html = `<p class="banner bad">${t().none(num(p.roll))}</p>`;
     }
   }
-  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; for (const x of box.children) appear(x); }
 }
 
 function draw() {
@@ -91,7 +92,7 @@ function draw() {
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t()[e.dataset.t];
   $('#lang').textContent = t().other;
   $('#lang').lang = lang === 'bn' ? 'en' : 'bn';
-  if (!plan) { if (failed) $('#result').innerHTML = `<p class="banner bad">${t().fail}</p>`; return; }
+  if (!plan) { if (failed) { $('#now').innerHTML = ''; $('#result').innerHTML = `<p class="banner bad">${t().fail}</p>`; } return; }
   $('#offline').textContent = stale ? t().old : ready ? t().ready : '';
   const s = state();
   drawNow(s);

@@ -2,6 +2,7 @@ import { createStore } from './sync.js';
 import { allRooms, esc } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady } from './room-editor.js';
 import { askHelp } from './help-desk.js';
+import { appear } from './motion.js';
 import { roomSheets, printPages } from './print.js';
 
 const store = createStore({ page: 'volunteer' });
@@ -9,7 +10,7 @@ const editor = roomEditor($('#room'), store);
 const drawJoin = joinCard($('#join'), store, 'volunteer');
 const drawHelp = askHelp($('#help'), $('dialog#ask'), store, () => editor.id);
 const drawRooms = roomPicker($('#rooms'), store);
-let results = [];
+let results = [], view = null;
 
 editor.onClose = () => { location.hash = ''; };
 
@@ -40,6 +41,9 @@ const draw = redraw(() => {
   $('#rooms').hidden = !store.open || !!editor.id;
   if (!$('#rooms').hidden) drawRooms();
   drawFiles();
+  const now = store.open ? editor.id || 'rooms' : '';
+  if (view !== null && now && now !== view) appear($(editor.id ? '#room' : '#rooms'));
+  view = now;
 });
 
 store.subscribe(draw);

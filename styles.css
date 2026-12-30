@@ -212,6 +212,32 @@ select { font: inherit; color: inherit; border: 1.5px solid var(--line); border-
 
 noscript .banner { margin: 16px; }
 
+/* waiting */
+[aria-busy=true]::before, .wait::before, .pill.busy::before { content: ""; display: inline-block; flex: none; width: 1em; height: 1em; border: .16em solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite; }
+.wait { display: flex; align-items: center; gap: .5em; } #loading { justify-content: center; } .pill:empty { visibility: hidden; } .pill.busy::before { width: .8em; height: .8em; margin-right: .5em; vertical-align: -.06em; }
+button[aria-busy=true]:disabled { opacity: .85; }
+/* Shown only if the page is slow, so a fast one does not flicker. */
+#loading { padding: 40px 0; text-align: center; font-weight: 600; color: var(--soft); animation: show .2s .3s both; }
+.skel, .event:empty::before { border-radius: 8px; background: #cbdff1; min-height: 60px; animation: breathe 1.2s ease-in-out infinite alternate; }
+.now > .skel { min-height: 28px; width: 55%; } .event:empty::before { content: ""; display: block; width: 70%; min-height: 0; height: 3em; background: #ffffff3d; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes show { from { opacity: 0; } }
+@keyframes breathe { to { opacity: .45; } }
+@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes lift { from { transform: translateY(18px); } }
+
+/* movement. motion.js moves what is new inside a page. */
+@media (prefers-reduced-motion: no-preference) {
+  button, .button, .door, .roombtn, .cat span, .kind span, .pill, .tile { transition: background-color .15s, border-color .15s, color .15s, transform .12s; }
+  button:active, .button:active, .door:active, .roombtn:active, .cat span:active, .kind span:active { transform: scale(.97); }
+  dialog[open] { animation: rise .24s cubic-bezier(.2,.7,.3,1); } dialog[open]::backdrop { animation: show .2s; }
+  .door { animation: lift .4s cubic-bezier(.2,.7,.3,1) backwards; } .door:nth-child(2) { animation-delay: .05s; } .door:nth-child(3) { animation-delay: .1s; } .door:nth-child(4) { animation-delay: .15s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [aria-busy=true]::before, .wait::before, .pill.busy::before { animation: breathe 1.2s ease-in-out infinite alternate; border-right-color: currentColor; }
+  .skel, .event:empty::before { animation: none; }
+}
+
 /* print */
 #print { display: none; }
 @media print {

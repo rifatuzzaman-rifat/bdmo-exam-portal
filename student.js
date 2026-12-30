@@ -1,5 +1,6 @@
 import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
 import { getPlan } from './plan.js';
+import { appear, pop, smooth } from './motion.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড',
@@ -10,7 +11,7 @@ const T = {
     found: (c, r) => `রোল ${r} মিলছে ${c} ক্যাটাগরির তালিকায়। প্রবেশপত্রে কি ${c} লেখা আছে?`,
     check: (c) => `প্রবেশপত্রে ক্যাটাগরি ${c} লেখা আছে কি না মিলিয়ে নাও। অন্য ক্যাটাগরিতে এই রোলের রুম আলাদা হতে পারে।`,
     prefix: (c) => `তুমি ${c} ক্যাটাগরির রোল লিখেছ।`, change: (c) => `${c} দেখাও`,
-    fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
+    load: 'আসন তালিকা আনা হচ্ছে…', fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
   en: { by: 'Created by', team: 'BdMO Academic Team', org: 'Bangladesh Mathematical Olympiad',
@@ -21,7 +22,7 @@ const T = {
     found: (c, r) => `Roll ${r} fits the ${c} list. Does your admit card say ${c}?`,
     check: (c) => `Make sure your admit card says ${c}. The same roll can have a different room in another category.`,
     prefix: (c) => `You typed a ${c} roll number.`, change: (c) => `Show ${c}`,
-    fail: 'The seat list did not load. Turn on the internet and try again.',
+    load: 'Getting the seat list…', fail: 'The seat list did not load. Turn on the internet and try again.',
     ready: 'This page now works without internet.', old: 'No internet. Showing the last seat list this phone loaded.',
   },
 };
@@ -47,14 +48,24 @@ function render() {
     const e = plan.event;
     $('#event').innerHTML = `<p><b>${esc(pickText(e.name, e.nameBn))}</b></p><p>${esc(day(e.date, lang))}</p>`;
   }
+  $('#event').hidden = failed && !plan;
   $('#offline').textContent = failed && !plan ? '' : stale ? t().old : ready ? t().ready : '';
   show();
 }
 
+let seen = '';
 function show() {
+  draw();
+  // Only a new answer moves, not a redraw of the same one.
+  const key = shown && (plan || shown.error) ? JSON.stringify([cat, shown]) : '';
+  if (key && key !== seen) { appear($('#result').firstElementChild); pop($('#result .here'), { delay: 260, iterations: 2 }); }
+  seen = key;
+}
+function draw() {
   const box = $('#result');
   if (failed && !plan) { box.innerHTML = `<p class="banner bad">${t().fail}</p>`; return; }
-  if (!shown || !plan) { box.innerHTML = ''; return; }
+  if (!shown) { box.innerHTML = ''; return; }
+  if (!plan && !shown.error) { box.innerHTML = `<p class="banner wait">${t().load}</p>`; return; }
   if (shown.error) { box.innerHTML = `<p class="banner bad">${t()[shown.error]}</p>`; return; }
   const { roll, typed } = shown, r = lookup(plan, cat, roll);
   const button = (c) => `<button type="button" class="primary" data-switch="${c}">${t().change(catName(c))}</button>`;
@@ -83,7 +94,7 @@ function search() {
   shown = !cat ? { error: 'pick' } : !p ? { error: 'bad' } : { roll: p.roll, typed: p.cat };
   if (shown.roll !== undefined) write('bdmo.last', JSON.stringify({ cat, roll: p.roll }));
   render();
-  $('#result').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  $('#result').scrollIntoView({ block: 'nearest', behavior: smooth() });
 }
 
 $('#find').addEventListener('submit', (e) => { e.preventDefault(); $('#roll').blur(); search(); });

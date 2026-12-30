@@ -85,6 +85,20 @@ try {
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 860 }); await s.shot('student-wide', { fullPage: true }); }
   step('landing page links, student lookup in Bangla and English, category switch, offline reload');
 
+  // A slow line shows a loader, the answer moves once, and not at all if the phone asks for less motion
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const ctx = await browser.newContext({ reducedMotion, serviceWorkers: 'block', viewport: { width: 390, height: 844 } }), page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(`slow: ${e.message}`)); page.on('console', (m) => { if (/Content Security/.test(m.text())) errors.push(`slow: ${m.text()}`); });
+    await page.addInitScript(() => { window.moves = []; const f = Element.prototype.animate; Element.prototype.animate = function (...x) { window.moves.push(this.className); return f.apply(this, x); }; });
+    let go; const wait = new Promise((ok) => { go = ok; });
+    await page.route('**/plan.json*', (r) => r.fulfill({ json: null })); await page.route('**/data.json', async (r) => { await wait; r.continue(); });
+    await page.goto(`${base}/seat.html`); await page.click('.cat:has-text("প্রাইমারি")'); await page.fill('#roll', '114462'); await page.click('.big'); await has(page, '#result .wait', 'আনা হচ্ছে');
+    go(); await has(page, '.roomno', 'S 401'); await page.waitForTimeout(300); await page.evaluate(() => dispatchEvent(new Event('online'))); await page.waitForTimeout(300);
+    const moves = await page.evaluate(() => window.moves); assert.equal(moves.filter((x) => x.startsWith('ticket')).length, reducedMotion === 'reduce' ? 0 : 1, `ticket moved: ${moves}`);
+    await ctx.close();
+  }
+  step('loader on a slow line, one movement for one answer, none with reduced motion');
+
   // Seat helper, with the clock set to exam day
   const h = await device('helper', { live: false });
   await h.page.clock.install({ time: new Date('2027-01-02T04:55:00Z') }); // 10:55 in Dhaka
@@ -316,7 +330,8 @@ try {
   await q1.ctx.setOffline(false); await q1.page.reload(); await has(q1.page, '#join h2', 'Waiting for approval');
   await joinAs(q2.page, 'Imran', 'ctl-code-2027'); await has(q2.page, '#join h2', 'Waiting for approval'); await bare(q2.page);
   await has(c.page, '#approve li', 'Imran'); await has(c.page, '#approve li:has-text("Sadia")', await q1.page.locator('.mynumber').innerText()); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('approval-list');
-  await c.page.click('#approve li:has-text("Sadia") [data-ok]'); await has(q1.page, '#status', 'Live'); await has(q1.page, '.roombtn', 'S 401');
+  await c.page.evaluate(() => new MutationObserver(() => { if (document.querySelector('#approve [data-ok][aria-busy]')) window.sawBusy = true; }).observe(document.querySelector('#approve'), { childList: true, subtree: true }));
+  await c.page.click('#approve li:has-text("Sadia") [data-ok]'); assert.ok(await c.page.evaluate(() => window.sawBusy), 'the pressed button shows that it is working'); await has(q1.page, '#status', 'Live'); await has(q1.page, '.roombtn', 'S 401');
   await c.page.click('#approve li:has-text("Imran") [data-no]'); await has(q2.page, '#alerts', 'was declined'); await bare(q2.page); await q2.shot('approval-declined'); await q2.page.reload(); await has(q2.page, '#join', 'Control room sign-in'); await bare(q2.page);
   await joinAs(q2.page, 'Imran', 'ctl-code-2027'); await c.page.click('#approve li:has-text("Imran") [data-ok]'); await has(q2.page, '#status', 'Live'); await q2.page.locator('#tabs').waitFor();
   // Approved people work offline, also after a reload, and a new name needs no new approval
