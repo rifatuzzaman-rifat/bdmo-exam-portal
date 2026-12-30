@@ -10,7 +10,7 @@ import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
 const editor = roomEditor(dialog, store, { control: true });
-const drawJoin = joinCard($('#join'), store, 'control');
+const drawJoin = joinCard($('#join'), store, 'control', () => { tab = 'super'; draw(); scrollTo(0, 0); });
 const drawApprovals = approvals($('#approve'), store);
 const drawHelp = helpDesk($('#help'), store);
 // The volunteer's part, for people who do both jobs.
@@ -20,8 +20,8 @@ const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { 
 const drawCheck = checkIn($('#check'), store);
 const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
-addEventListener('hashchange', () => { if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
-let tab = location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
+addEventListener('hashchange', () => { if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
+let tab = location.hash === '#superadmin' ? 'super' : location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
 let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
 editor.onClose = () => dialog.close();

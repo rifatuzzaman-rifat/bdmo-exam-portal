@@ -199,17 +199,21 @@ export function drawStatus(store) {
 }
 
 // Name first, then an access code if the site is connected to Firebase.
-export function joinCard(el, store, role) {
-  let editing = false, message = '', busy = false, asSuper = false, email = '', done = '';
-  const superLink = role === 'control' && store.configured ? '<button type="button" class="link" data-super>Superadmin sign-in</button>' : '';
+export function joinCard(el, store, role, onSuper) {
+  let editing = false, message = '', busy = false, asSuper = role === 'control' && location.hash === '#superadmin', email = '', done = '';
+  // The control room sign-in is also the only place where a superadmin signs in.
+  const roles = (on) => (!store.configured || role !== 'control' ? '' : `<div class="roles" role="group" aria-label="Sign in as"><button type="button" data-codes aria-pressed="${on === 'code'}">Control room</button><button type="button" data-super aria-pressed="${on === 'super'}">Superadmin</button></div>`);
   const label = role === 'control' ? 'Control room code' : 'Volunteer code';
   function draw() {
     const w = store.who, isSuper = w.role === 'super';
-    if (isSuper && store.open) { asSuper = false; paint(el, `<p class="signed">Superadmin: <b>${esc(w.name)}</b> <button class="link" data-signout>Sign out</button></p>`); return; }
+    const inside = isSuper && store.open;
+    if (inside) asSuper = false;
+    document.body.classList.toggle('signing', asSuper); // the superadmin sign-in stands alone, also over an open control room
+    if (inside) { paint(el, `<p class="signed">Superadmin: <b>${esc(w.name)}</b> <button class="link" data-signout>Sign out</button></p>`); return; }
     if (asSuper || (isSuper && !editing)) return drawSuper();
     const needCode = store.status === 'needcode';
     if (!editing && store.open) {
-      paint(el, `<p class="signed">Entering as <b>${esc(w.name)}</b> <button class="link" data-edit>Change</button>${superLink}</p>`);
+      paint(el, `<p class="signed">Entering as <b>${esc(w.name)}</b> <button class="link" data-edit>Change</button></p>`);
       return;
     }
     if (store.configured && w.role && !needCode && !editing) {
@@ -217,31 +221,31 @@ export function joinCard(el, store, role) {
       paint(el, `<div class="card join" role="status"><h2>${store.status === 'waiting' ? 'Waiting for approval' : 'Checking your sign-in'}</h2>
         ${store.status === 'waiting' ? `<p>Your code is right, <b>${esc(w.name)}</b>. ${role === 'control' ? 'Someone already in the control room, or a superadmin,' : 'The control room'} must let you in. Keep this page open. It opens by itself.</p><p class="quiet">Your number, if they ask</p><p class="mynumber">${esc(shortId(store.uid))}</p>` : '<p class="quiet">This needs internet. The page opens by itself when the answer arrives.</p>'}
         ${n ? `<p class="banner warn">${n} ${n === 1 ? 'room is' : 'rooms are'} not sent. The counts are safe on this device and go after you are let in. Do not clear this browser.</p>` : ''}
-        <div class="row"><button class="link" data-edit>Change name or code</button>${superLink}</div></div>`);
+        <div class="row"><button class="link" data-edit>Change name or code</button></div></div>`);
       return;
     }
     const code = store.configured;
-    paint(el, `<form class="card join"><div><h2>${role === 'control' ? 'Control room' : 'Volunteer'} sign-in</h2><p class="quiet">${code ? 'Use your own name, so everyone can see who counted.' : 'Your name is saved with every count.'}</p></div>
+    paint(el, `<form class="card join">${roles('code')}<div><h2>${role === 'control' ? 'Control room' : 'Volunteer'} sign-in</h2><p class="quiet">${code ? 'Use your own name, so everyone can see who counted.' : 'Your name is saved with every count.'}</p></div>
       <label>Your name<input name="who" maxlength="60" required value="${esc(w.name || '')}" data-keep="who" autocomplete="name"></label>
       ${code ? `<label>${label}<input name="code" placeholder="From the academic team" maxlength="60" data-keep="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}
       <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : code ? 'Connect' : 'Start'}</button>
-      ${store.open ? '<button type="button" class="link" data-cancel>Cancel</button>' : ''}${superLink}${code ? '<p class="quiet">After the right code, wait until you are approved. Then the page also works without internet.</p>' : ''}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
+      ${store.open ? '<button type="button" class="link" data-cancel>Cancel</button>' : ''}${code ? '<p class="quiet">After the right code, wait until you are approved. Then the page also works without internet.</p>' : ''}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
   }
   function drawSuper() {
-    paint(el, `<form class="card join" data-superform><div><h2>Superadmin sign-in</h2><p class="quiet">Use your own email and password, not an access code.</p></div>
+    paint(el, `<form class="card join" data-superform>${roles('super')}<div><h2>Superadmin sign-in</h2><p class="quiet">Use your own email and password, not an access code.</p></div>
       <label>Email<input name="email" type="email" maxlength="200" required value="${esc(email)}" data-keep="email" autocomplete="username"></label>
       <label>Password<input name="password" type="password" maxlength="200" data-keep="password" autocomplete="current-password"></label>
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}${done ? `<p class="banner good">${esc(done)}</p>` : ''}
       <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Signing in…' : 'Sign in'}</button>
-      <div class="row"><button type="button" class="link" data-forgot>Forgot password</button><button type="button" class="link" data-codes>Use the control room code</button></div></form>`);
+      <div class="row"><button type="button" class="link" data-forgot>Forgot password</button>${store.open ? '<button type="button" class="link" data-codes>Cancel</button>' : ''}</div></form>`);
   }
   async function submitSuper(f) {
     email = f.email.value.trim(); const password = f.password.value;
     message = done = '';
     if (!password) { message = 'Enter your password.'; return draw(); }
     busy = true; f.password.blur(); draw();
-    try { await store.superadmin.signIn(email, password); asSuper = editing = false; } catch (x) { message = x.message + (x.id ? ` Your ID: ${x.id}` : ''); asSuper = true; }
+    try { await store.superadmin.signIn(email, password); asSuper = editing = false; if (location.hash === '#superadmin') history.replaceState(null, '', location.pathname + location.search); onSuper?.(); } catch (x) { message = x.message + (x.id ? ` Your ID: ${x.id}` : ''); asSuper = true; }
     busy = false; draw();
   }
   el.addEventListener('submit', async (e) => {
@@ -261,7 +265,7 @@ export function joinCard(el, store, role) {
   el.addEventListener('click', async (e) => {
     const d = e.target.dataset;
     if ('super' in d) { asSuper = true; message = done = ''; draw(); }
-    if ('codes' in d) { asSuper = false; editing = true; message = done = ''; draw(); }
+    if ('codes' in d) { if (asSuper) editing = !store.open; asSuper = false; message = done = ''; draw(); }
     if ('signout' in d && confirm('Sign out as superadmin on this device?')) { await store.superadmin.signOut(); draw(); }
     if ('forgot' in d) {
       email = $('[name=email]', el).value.trim(); message = done = '';
@@ -272,6 +276,7 @@ export function joinCard(el, store, role) {
     if ('edit' in e.target.dataset) { editing = true; draw(); }
     if ('cancel' in d) { editing = false; message = ''; draw(); }
   });
+  if (role === 'control') addEventListener('hashchange', () => { if (location.hash === '#superadmin') { asSuper = true; message = done = ''; draw(); } });
   return draw;
 }
 
