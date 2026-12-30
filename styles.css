@@ -127,7 +127,7 @@ dt { color: var(--soft); font-size: .95rem; } dd { font-weight: 650; font-size: 
 .seat.small .roomno { font-size: 2.2rem; } details { display: grid; grid-template-columns: minmax(0, 1fr); } summary { cursor: pointer; padding: 10px 0; font-weight: 600; color: var(--blue); }
 
 /* staff pages */
-.join { max-width: 460px; } .signed { color: var(--soft); } .signed b { color: var(--ink); }
+.join { max-width: 460px; } .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--pale); } .roles > * { justify-content: center; text-align: center; background: none; border: 0; padding: 8px 4px; font-size: .95rem; } .roles [aria-pressed=true], .roles [aria-pressed=true]:hover { background: var(--deep); color: #fff; } .signing main > :not(#join) { display: none !important; } .signed { color: var(--soft); } .signed b { color: var(--ink); }
 .roomgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
 .roombtn { background: var(--paper); border: 2px solid transparent; border-radius: 14px; padding: 14px; display: grid; gap: 2px; align-content: start; text-decoration: none; color: var(--ink); } .roombtn:hover { border-color: var(--blue); }
 .roombtn > b { font-size: 1.7rem; line-height: 1.1; font-weight: 750; }

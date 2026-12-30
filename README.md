@@ -56,7 +56,7 @@ The right code alone opens nothing, so the first control room device must be app
 2. **Authentication > Users > Add user**: your email and a strong password you use nowhere else. Copy the **User UID** from the list.
 3. **Firestore > Rules**: paste [`firestore.rules`](firestore.rules) and press **Publish**.
 4. **Firestore > Data > Start collection**: Collection ID `admins`, Document ID is the User UID, one field `name` (string) with your name. Never write emails or user IDs in this public repository.
-5. Open `admin.html`, press **Superadmin sign-in**.
+5. Open the control room sign-in and choose **Superadmin**, or open `admin.html#superadmin` directly. It leads straight to the superadmin tab.
 6. For one-button publishing: **Realtime Database > Create Database**, location **United States**, **locked mode**. Then on the website, **Superadmin > Set up publishing** shows the rules to paste under **Realtime Database > Rules**.
 
 The first superadmin adds others on the page. Only the first can add or remove them.

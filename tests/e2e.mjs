@@ -334,7 +334,8 @@ try {
   step('changed code locks out old phones, and unsent counts go through after rejoining');
 
   // ----- superadmin -----
-  await superIn(c.page, 'boss@example.com', 'wrong password'); await has(c.page, '#join .bad', 'not right'); await c.page.click('[data-codes]'); await c.page.reload(); await has(c.page, '#status', 'Live');
+  assert.equal(await c.page.locator('[data-super]').count(), 0, 'no superadmin link inside the control room'); await c.page.click('#join [data-edit]');
+  await superIn(c.page, 'boss@example.com', 'wrong password'); await bare(c.page); await has(c.page, '#join .bad', 'not right'); await c.page.click('[data-codes]'); await c.page.reload(); await has(c.page, '#status', 'Live');
   assert.equal(await c.page.locator('#tabs [data-tab=super]').isVisible(), false, 'the control room has no superadmin tab');
   await w.page.reload(); await superIn(w.page, 'boss@example.com', 'a long password 1'); await has(w.page, '#join .bad', `Your ID: ${bossId}`); await w.shot('super-not-yet');
   await c.page.click('[data-tab=plan]'); await c.page.locator('[data-do=saveplan]').waitFor(); // the control room keeps the plan until a superadmin exists
@@ -403,7 +404,7 @@ try {
   await w.page.fill('[data-f=newname]', 'Nadia'); await w.page.fill('[data-f=newmail]', 'nadia@example.com'); await su('add'); await note('Nadia is a superadmin'); await has(w.page, '.people.plain', 'nadia@example.com');
   const mails = (await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-bdmo/oobCodes')).json()).oobCodes, link = mails.filter((x) => x.email === 'nadia@example.com' && x.requestType === 'PASSWORD_RESET').at(-1); assert.ok(link);
   await fetch(`${link.oobLink}&newPassword=nadia-password-1`);
-  const n = await device('nadia'); await n.page.goto(`${base}/admin.html`); await superIn(n.page, 'nadia@example.com', 'nadia-password-1'); await has(n.page, '#join', 'Superadmin: Nadia'); await n.page.click('[data-tab=super]');
+  const n = await device('nadia'); await n.page.goto(`${base}/report.html`); await has(n.page, '#join h2', 'Volunteer sign-in'); assert.equal(await n.page.getByText('Superadmin').count(), 0, 'the volunteer page does not mention superadmins'); await n.shot('signin-volunteer'); await n.page.goto(`${base}/admin.html#superadmin`); await has(n.page, '#join h2', 'Superadmin sign-in'); await bare(n.page); await n.shot('signin-super'); await n.page.click('[data-codes]'); await has(n.page, '#join h2', 'Control room sign-in'); await n.shot('signin-control'); await superIn(n.page, 'nadia@example.com', 'nadia-password-1'); await has(n.page, '#join', 'Superadmin: Nadia'); await has(n.page, '[data-tab=super][aria-selected=true]', 'Superadmin');
   await has(n.page, '#super', 'Only the first superadmin can add or remove'); assert.equal(await n.page.locator('[data-su=drop], [data-su=add]').count(), 0); await has(n.page, '.log', 'Boss'); assert.ok(await wide(n.page) <= 0, 'superadmin page scrolls sideways'); await n.shot('super-phone', { fullPage: true });
   await n.page.click('[data-su=publish]'); await has(n.page, '#super .banner', 'Published.');
   // Somebody registered this address before its owner: no power, and the site says so
