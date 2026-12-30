@@ -1,0 +1,98 @@
+// Things people do on exam day that once lost a number, hid something or said something wrong.
+// Run with: npm run test:situations
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, extname, normalize } from 'node:path';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer((q, r) => {
+  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p);
+  if (p === '/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end('export const firebaseConfig = null;'); } // never touch the real project
+  if (!existsSync(f)) { r.writeHead(404); return r.end(); }
+  r.writeHead(200, { 'content-type': types[extname(f)] || 'text/plain' }); r.end(readFileSync(f));
+}).listen(0);
+const base = `http://localhost:${server.address().port}`, rules = readFileSync('firestore.rules', 'utf8');
+const env = await initializeTestEnvironment({ projectId: 'demo-bdmo', firestore: { rules, host: '127.0.0.1', port: 8080 } });
+await env.clearFirestore();
+const put = (path, v) => env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), path), v));
+const setRules = (t) => fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-bdmo:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: t }] } }) });
+await put('private/codes', { volunteer: 'vol-code-2027', control: 'ctl-code-2027' });
+const event = JSON.parse(readFileSync('data.json')).event.id;
+const count = (room, key, v) => put(`events/${event}/counts/${room}`, { json: JSON.stringify({ f: { [key]: { h: [{ id: `x${v}`, v, by: 'Control', at: Date.now() }], s: [] } }, n: {} }), by: 'Control', at: serverTimestamp() });
+
+const browser = await chromium.launch();
+const has = (page, sel, text, o) => page.locator(sel, { hasText: text }).first().waitFor(o);
+const field = (page, name) => page.getByLabel(name, { exact: true });
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+let failed = 0, n = 0;
+// A signed-in, approved person on their own device.
+async function person(role, rooms = []) {
+  const ctx = await browser.newContext({ viewport: { width: role === 'control' ? 1200 : 390, height: 844 } }), name = `P${++n}`, said = [];
+  await ctx.addInitScript(() => localStorage.setItem('bdmo.emulator', '1'));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(12000); page.on('dialog', (d) => { said.push(d.message()); d.accept(); });
+  await page.goto(`${base}/${role === 'control' ? 'admin' : 'report'}.html`); await page.fill('[name=who]', name); await page.fill('[name=code]', `${role.slice(0, 3)}-code-2027`.replace('con-', 'ctl-')); await page.click('#join .primary'); await has(page, '#join h2', 'Waiting for approval');
+  const id = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).uid, role === 'control' ? 'bdmo.who.control' : 'bdmo.who');
+  await put(`members/${id}`, { name, role, code: role === 'control' ? 'ctl-code-2027' : 'vol-code-2027', state: 'approved', at: serverTimestamp() });
+  for (const r of rooms) await put(`assign/${r}`, { uid: id, name, by: 'Test', at: serverTimestamp() });
+  await has(page, '#status', 'Live');
+  const open = async (r) => { await page.evaluate((x) => { location.hash = x; }, r); await has(page, role === 'control' ? '#workroom h2' : '#room h2', r.slice(2)); await field(page, 'Junior Present').waitFor(); };
+  const stored = (r, text) => page.waitForFunction(([e, i, t]) => JSON.stringify(JSON.parse(localStorage.getItem(`bdmo.counts.${e}`) || '{}')[i] || '').includes(t), [event, r, text], { timeout: 4000 });
+  return { ctx, page, id, name, open, stored, said };
+}
+async function test(name, f) {
+  const all = [], who = async (...a) => { const p = await person(...a); all.push(p); return p; };
+  try { await f(who); console.log('ok -', name); } catch (e) { failed++; console.log('FAILED -', name, '\n  ', String(e.message).split('\n').slice(0, 4).join('\n   ')); }
+  for (const p of all) await p.ctx.close();
+}
+await test('a number being typed is saved although somebody else changed the room meanwhile', async (who) => {
+  const { page, open, stored } = await who('volunteer', ['s-203']); await open('s-203');
+  await field(page, 'Junior Present').click(); await page.keyboard.type('27'); await count('s-203', 'J.sent', 44); await page.waitForFunction(() => document.querySelector('[data-num="J.sent"]').value === '44');
+  await page.click('#room h2'); await stored('s-203', '"v":27');
+});
+await test('a number being typed is saved when the person goes back to the rooms', async (who) => {
+  const { page, open, stored } = await who('volunteer', ['s-206']); await open('s-206');
+  await field(page, 'Junior Present').click(); await page.keyboard.type('28'); await page.goBack(); await page.locator('#rooms .roombtn').first().waitFor(); await stored('s-206', '"v":28');
+});
+await test('a number typed in the control room window is saved when Escape closes it', async (who) => {
+  const { page, stored } = await who('control'); await page.click('#live .rooms [data-open="s-207"]'); await field(page, 'Junior Present').click(); await page.keyboard.type('29'); await page.keyboard.press('Escape'); await stored('s-207', '"v":29');
+});
+await test('answer scripts being typed are saved when another tab is opened', async (who) => {
+  const { page, stored } = await who('control'); await page.click('[data-tab=check]'); await page.locator('[data-ci-start]').last().click(); await page.click('[data-ci-room="s-210"]'); await field(page, 'Junior Answer scripts').click(); await page.keyboard.type('26');
+  await count('s-210', 'J.present', 26); await pause(1500); await page.click('[data-tab=live]'); await stored('s-210~in', '"v":26');
+});
+await test('the page says Live again after the internet was gone for a moment', async (who) => {
+  const { ctx, page } = await who('volunteer', ['s-211']); await pause(1500);
+  await ctx.setOffline(true); await has(page, '#status', 'Offline'); await pause(400); await ctx.setOffline(false); await has(page, '#status', 'Live', { timeout: 20000 });
+});
+await test('a plan changed by two people at once is not overwritten without asking', async (who) => {
+  const a = await who('control'), b = await who('control');
+  for (const x of [a, b]) await x.page.click('[data-tab=plan]');
+  await a.page.fill('[data-path="event.venue"]', 'Venue from A'); await b.page.fill('[data-path="times.J.end"]', '15:30'); await b.page.click('[data-do=saveplan]'); await has(b.page, '#plan .good', 'Plan saved');
+  await pause(2000); await a.page.click('[data-do=saveplan]'); await pause(1500); const s = a.said.join(); assert.match(s, /changed/i, `asked: ${s}`);
+});
+await test('rooms are found by number in any way of writing', async (who) => {
+  const { page } = await who('volunteer'); for (const q of ['s401', '৪০১', 'S-401']) { await page.fill('[data-search]', q); await pause(150); assert.equal(await page.locator('#rooms .roombtn').count(), 1, q); }
+});
+await test('spare papers can be typed in Bangla digits', async (who) => {
+  const { page, stored } = await who('control'); await count('s-302', 'J.seats', 30); await pause(1000); await page.fill('[data-extra]', '৫'); await page.click('[data-do=fill]'); await stored('s-302', '"v":35');
+});
+await test('a number that somebody else corrected is not put back by a phone that only stands in the box', async (who) => {
+  const { page, open, stored } = await who('volunteer', ['s-303']); await open('s-303');
+  await field(page, 'Junior Present').click(); await page.keyboard.type('30'); await page.keyboard.press('Tab'); await stored('s-303', '"v":30'); await field(page, 'Junior Present').click(); await pause(1500);
+  const old = await page.evaluate((e) => JSON.parse(localStorage.getItem(`bdmo.counts.${e}`))['s-303'].f['J.present'].h[0].id, event);
+  await put(`events/${event}/counts/s-303`, { json: JSON.stringify({ f: { 'J.present': { h: [{ id: 'fixed', v: 35, by: 'Control', at: Date.now() }], s: [old] } }, n: {} }), by: 'Control', at: serverTimestamp() });
+  await stored('s-303', '"v":35'); await pause(300); assert.equal(await field(page, 'Junior Present').inputValue(), '35');
+  await page.evaluate(() => dispatchEvent(new Event('pagehide'))); await pause(300); assert.equal(await page.locator('#room .clash').count(), 0);
+});
+await test('a room that left the seat plan can be taken back from the volunteer', async (who) => {
+  const v = await who('volunteer', ['old-room']), c = await who('control'); await has(v.page, '#alerts', 'not in the seat plan'); await c.page.click('[data-tab=assign]'); await c.page.click('[data-unassign="old-room"]'); await v.page.locator('#alerts', { hasText: 'not in the seat plan' }).waitFor({ state: 'detached' });
+});
+await browser.close(); await env.cleanup(); server.close();
+console.log(failed ? `${failed} FAILED` : 'ALL PASSED');
+process.exitCode = failed ? 1 : 0;

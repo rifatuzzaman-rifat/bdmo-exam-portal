@@ -1,6 +1,6 @@
 import { createStore } from './sync.js';
 import { checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
-import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, download, fileName, signed, shown, timeOf } from './room-editor.js';
+import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, saveTyped, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { approvals } from './approve.js';
 import { assignDesk } from './assign.js';
@@ -23,12 +23,13 @@ const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
 const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
-addEventListener('hashchange', () => { if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { saveTyped(); if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash === '#superadmin' ? 'super' : location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
 let view = '', sendingPlan = 0;
 let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
 editor.onClose = () => dialog.close();
+dialog.addEventListener('cancel', saveTyped); // Escape, or Back on a phone
 dialog.addEventListener('close', () => editor.open(null));
 
 // ----- my room -----
@@ -110,10 +111,12 @@ function drawPlan() {
   if (!draft || (!dirty && draft.rev0 !== store.setup.rev) || (!dirty && draft.event.id !== store.setup.event.id)) draft = freshDraft();
   const e = draft.event, clash = store.setupClash;
   const input = (label, path, value, type = 'text') => `<label>${label}<input type="${type}" data-path="${path}" data-keep="${path}" value="${esc(value)}"></label>`;
+  const behind = dirty && draft.rev0 !== store.setup.rev;
   const outdated = sitePlan && JSON.stringify(sitePlan) !== JSON.stringify(publicPlan(store.setup));
   paint($('#plan'), `
     ${locked ? `<p class="banner warn"><b>Only the superadmin can change the seat plan.</b> You can read it here.${store.planRefused ? ' A change saved on this device was not sent, and the shared plan is back.' : ''}</p>` : ''}
     ${clash ? `<div class="banner bad"><p>Someone else saved a different plan online (${esc(clash.by || 'unknown')}, ${stamp(clash.at)}).</p><div class="row"><button data-do="theirs">Use the online plan</button><button data-do="mine">Replace it with mine</button></div></div>` : ''}
+    ${behind ? `<p class="banner warn"><b>${esc(store.setup.by || 'Somebody else')} changed the seat plan while you were editing.</b> Press Undo changes to see the new plan, then make your change again.</p>` : ''}
     ${store.setupUnsent && !clash ? '<p class="banner warn">This plan has not been sent to volunteers yet. It will send when you are connected.</p>' : ''}
     ${outdated ? '<div class="banner warn"><p><b>Students still see an older plan.</b> ' + (boss ? 'Open the Superadmin tab and press Publish.</p><div class="row"><button data-tab="super">Open Superadmin</button></div></div>' : 'Ask the superadmin to publish it. Without a superadmin, save the student file, then replace data.json with it on GitHub.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>') : ''}
     <div class="card"><h2>Event</h2><div class="grid">
@@ -173,7 +176,7 @@ function planFromDraft() {
   }
   if (!rooms.length) lines.push('Add at least one room.');
   lines.push(...checkPlan(rooms));
-  return { lines: [...new Set(lines)], setup: { event: { ...draft.event }, times, rooms } };
+  return { lines: [...new Set(lines)], setup: { event: { ...draft.event, id: store.setup.event.id }, times, rooms } }; // Start fresh may have been pressed elsewhere meanwhile
 }
 // Once a plan has been published, every plan the superadmin saves goes to students too.
 async function updateStudents() {
@@ -187,6 +190,7 @@ async function updateStudents() {
 async function savePlan(change = (s) => s) {
   const { lines, setup } = planFromDraft();
   if (lines.length) { planMessage = { ok: false, lines }; draw(); return false; }
+  if (dirty && draft.rev0 !== store.setup.rev && !confirm(`${store.setup.by || 'Somebody else'} changed the seat plan while you were editing. Save yours and lose their changes?`)) { planMessage = { ok: false, lines: ['Not saved. Press Undo changes to see the new plan, then make your change again.'] }; draw(); return false; }
   const saving = store.saveSetup(change(setup)); // on this device at once, online when it can
   dirty = false; draft = freshDraft();
   planMessage = { ok: true, lines: ['Plan saved.'] };
@@ -233,7 +237,8 @@ const draw = redraw(() => {
 
 const actions = {
   fill() {
-    const n = Number(extra) || 0;
+    const n = Number(toLatinDigits(extra).trim() || 0);
+    if (!Number.isInteger(n) || n < 0) { fillNote = 'Write the spare papers as a number.'; return; }
     let filled = 0, skipped = 0;
     for (const r of store.setup.rooms) for (const c of Object.keys(r.cats)) {
       const reg = store.room(r.id).f[`${c}.sent`];

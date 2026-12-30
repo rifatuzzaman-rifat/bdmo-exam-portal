@@ -2,7 +2,7 @@
 import { shortId } from './approve.js';
 import { roomNews } from './assign.js';
 import { compare, appear } from './motion.js';
-import { roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -26,6 +26,7 @@ export function redraw(f) {
 }
 
 // Replaces a section but keeps what the person is typing, and where.
+const typed = (a) => !('defaultValue' in a) || a.value !== a.defaultValue;
 const painted = new WeakMap();
 export function paint(el, html, force = false) {
   // Leaving an unchanged section alone keeps open date and time pickers open.
@@ -33,7 +34,8 @@ export function paint(el, html, force = false) {
   const settle = painted.get(el) ? compare(el) : null; // the first drawing is not news
   painted.set(el, html);
   const a = document.activeElement, keep = el.contains(a) && a.dataset.keep;
-  const value = keep && 'value' in a ? a.value : null;
+  // Only what the person typed is kept. A box they merely stand in takes the new number.
+  const value = keep && 'value' in a && typed(a) ? a.value : null;
   let sel = null;
   try { sel = keep ? [a.selectionStart, a.selectionEnd] : null; } catch { /* not a text box */ }
   // A file box must survive a redraw, or a file picked while live counts arrive is lost.
@@ -148,7 +150,7 @@ export function roomEditor(el, store, { control = false } = {}) {
     } else if ('addnote' in b.dataset) { const t = noteDraft; noteDraft = ''; store.addNote(id, t); keepDraft(); draw(); }
     else if ('close' in b.dataset) api.onClose?.();
   });
-  const api = { open(x) { if (x !== id) { id = x; noteDraft = ''; try { if (id) noteDraft = localStorage.getItem(draftKey()) || ''; } catch { /* blocked */ } focusSeen = null; } draw(); }, draw, get id() { return id; }, onClose: null };
+  const api = { open(x) { if (x !== id) { if (el.contains(document.activeElement)) saveTyped(); id = x; noteDraft = ''; try { if (id) noteDraft = localStorage.getItem(draftKey()) || ''; } catch { /* blocked */ } focusSeen = null; } draw(); }, draw, get id() { return id; }, onClose: null };
   return api;
 }
 
@@ -157,8 +159,7 @@ export function roomPicker(el, store) {
   let query = '';
   const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
   function draw() {
-    const q = query.trim().toLowerCase();
-    const rooms = allRooms(store.setup, store.counts).filter((r) => `${r.name} ${r.where}`.toLowerCase().includes(q));
+    const rooms = allRooms(store.setup, store.counts).filter((r) => finds([r.name, r.where], query));
     const card = (r) => {
         const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
         const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
@@ -180,8 +181,11 @@ export function roomPicker(el, store) {
 }
 
 // A number is saved when the cursor leaves its box. A phone that is locked or closed never gets there,
-// so save it as soon as the page goes out of sight.
-const saveTyped = () => { const a = document.activeElement; if (a?.matches?.('[data-num], [data-ci], [data-ci-by]')) a.dispatchEvent(new Event('change', { bubbles: true })); };
+// so save it as soon as the page goes out of sight, or the room is closed with the Back button.
+const saveBox = (a) => { if (a?.matches?.('[data-num], [data-ci], [data-ci-by]') && typed(a)) a.dispatchEvent(new Event('change', { bubbles: true })); };
+export const saveTyped = () => saveBox(document.activeElement);
+// Some browsers report no change for a box that was redrawn while somebody typed in it.
+document.addEventListener('focusout', (e) => saveBox(e.target), true);
 addEventListener('pagehide', saveTyped);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveTyped(); });
 

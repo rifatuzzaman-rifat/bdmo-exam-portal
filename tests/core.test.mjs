@@ -159,3 +159,8 @@ test('published seat file is valid and sw.js is stamped', () => {
   assert.deepEqual(c.checkPlan(c.cleanSetup(d).rooms), []);
   assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), new RegExp(`VERSION = '${version()}'`), 'run: npm run stamp');
 });
+test('rolls and rooms are found however they are written', () => {
+  assert.deepEqual(c.parseRoll('114 462'), { cat: null, roll: 114462 }); assert.deepEqual(c.parseRoll('HS ১১৪,৪৬২'), { cat: 'HS', roll: 114462 });
+  for (const q of ['s401', '৪০১', 'S-401', 's 401', '4th fl', '']) assert.ok(c.finds(['S 401', '4th Floor'], q), q);
+  assert.ok(!c.finds(['S 401', '4th Floor'], '14')); assert.ok(!c.finds(['S 401', '4th Floor'], '402'));
+});

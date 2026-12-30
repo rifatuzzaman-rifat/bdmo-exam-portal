@@ -1,5 +1,5 @@
 // The control room decides who counts in which room. One volunteer for each room, any number of rooms for each volunteer.
-import { esc, stamp } from './core.js';
+import { finds, esc, stamp } from './core.js';
 import { paint } from './room-editor.js';
 import { shortId } from './approve.js';
 
@@ -15,8 +15,10 @@ export function assignDesk(el, store) {
     }
     const people = store.volunteers, rooms = store.setup.rooms, off = busy ? 'disabled' : '';
     const of = (id) => rooms.filter((r) => store.holder(r.id)?.uid === id);
-    const empty = rooms.filter((r) => !store.holder(r.id)), q = query.trim().toLowerCase();
-    const list = rooms.filter((r) => `${r.name} ${r.where} ${store.holder(r.id)?.name || ''}`.toLowerCase().includes(q));
+    const empty = rooms.filter((r) => !store.holder(r.id));
+    const list = rooms.filter((r) => finds([r.name, r.where, store.holder(r.id)?.name || ''], query));
+    // A room that left the seat plan can still be somebody's. It must be possible to take it back.
+    const stray = store.strayRooms;
     const free = people.filter((p) => !of(p.id).length);
     paint(el, `<div class="card"><div class="cardhead"><h2>Assign rooms</h2><span class="pill ${empty.length ? 'warn' : 'ok'}" data-live="assigned">${rooms.length - empty.length} of ${rooms.length} assigned</span></div>
       <p class="quiet">Only the assigned volunteer can change a room. Other volunteers can only look at it. The control room can work in every room. The volunteer gets a message when a room is assigned or removed.</p>
@@ -31,6 +33,7 @@ export function assignDesk(el, store) {
       }).join('') || '<li>No room matches.</li>'}</ul></div>
       <div class="card"><div class="cardhead"><h2>Volunteers</h2>${free.length ? `<span class="pill warn">${free.length} without a room</span>` : ''}</div>
         <ul class="people plain">${people.map((p) => { const mine = of(p.id); return `<li><b>${esc(nameOf(p, people))}</b><span class="row">${mine.map((r) => `<button data-unassign="${esc(r.id)}" aria-label="Remove room ${esc(r.name)} from ${esc(p.name)}" data-in="${esc(p.id)} ${esc(r.id)}" ${off} ${busy?.has(r.id) ? 'aria-busy="true"' : ''}>${esc(r.name)} ✕</button>`).join('') || '<span class="pill">No room</span>'}</span></li>`; }).join('') || '<li>Nobody yet.</li>'}</ul>
+        ${stray.length ? `<div class="banner warn"><p><b>Still assigned, but not in the seat plan now.</b> Remove these, so the volunteers do not look for them.</p><div class="row">${stray.map((id) => `<button data-unassign="${esc(id)}" ${off}>${esc(id)}, ${esc(store.holder(id).name)} ✕</button>`).join('')}</div></div>` : ''}
         ${rooms.length - empty.length ? `<button data-unassign-all ${off}>Remove all assignments</button>` : ''}</div>`);
   }
   async function run(list) {

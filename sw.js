@@ -1,6 +1,6 @@
 // VERSION is written by "npm run stamp". It changes whenever a site file changes,
 // which makes phones fetch the new files together.
-const VERSION = 'c7577b7f9c';
+const VERSION = 'fdd25c62ae';
 const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'help.js', 'styles.css', 'core.js', 'student.js', 'plan.js', 'motion.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'icon-192.png'];
 const FONTS = ['fonts/anek-bengali.woff2', 'fonts/anek-latin.woff2'];
 const STAFF = ['help-desk.js', 'check-in.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'super.js', 'approve.js', 'assign.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
@@ -36,7 +36,7 @@ self.addEventListener('message', (e) => {
 
 async function latest(req) {
   const c = await caches.open(DATA), key = req.url.split('?')[0];
-  const net = fetch(req).then(async (r) => { if (!r.ok) throw new Error(r.status); await c.put(key, r.clone()); return r; });
+  const net = fetch(req).then(async (r) => { if (!r.ok) throw new Error(r.status); await c.put(key, r.clone()).catch(() => {}); return r; /* a full phone still gets the answer */ });
   try {
     return await Promise.race([net, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 3500))]);
   } catch {

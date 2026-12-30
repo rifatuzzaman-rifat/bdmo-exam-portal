@@ -9,7 +9,7 @@ const base = testing ? 'http://127.0.0.1:9000' : firebaseConfig?.databaseURL;
 export const liveUrl = (path, token) => {
   if (!base) return null;
   const q = new URLSearchParams({ ...(testing ? { ns: 'demo-bdmo' } : {}), ...(token ? { auth: token } : {}) });
-  return `${base}/${path}.json${q.size ? `?${q}` : ''}`;
+  return `${base}/${path}.json${String(q) ? `?${q}` : ''}`;
 };
 
 const KEY = 'bdmo.published', WAIT = 4000;

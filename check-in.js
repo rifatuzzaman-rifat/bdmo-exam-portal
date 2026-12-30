@@ -1,5 +1,5 @@
 // Handover: the control room counts each room's answer scripts when they arrive, and compares with the students present.
-import { CATS, CAT_NAME, catMark, MAX_COUNT, checkId, checkIns, isConflict, regValue, dhakaNow, clock, esc, toLatinDigits } from './core.js';
+import { finds, CATS, CAT_NAME, catMark, MAX_COUNT, checkId, checkIns, isConflict, regValue, dhakaNow, clock, esc, toLatinDigits } from './core.js';
 import { $, paint, timeOf, freeze } from './room-editor.js';
 
 const STATE = { waiting: ['', 'Waiting'], part: ['warn', 'Not finished'], bad: ['bad', 'Does not match'], novol: ['warn', 'No volunteer count'], ok: ['ok', 'Matches'] };
@@ -47,7 +47,7 @@ export function checkIn(el, store) {
   function draw() {
     const all = units(), v = now(all), here = all.filter((u) => u.start === v.start);
     const n = (s) => here.filter((u) => u.state === s).length, open = here.find((u) => u.room.id === openRoom);
-    const q = query.trim().toLowerCase(), list = here.filter((u) => FILTERS[filter][1](u) && `${u.room.name} ${u.room.where}`.toLowerCase().includes(q));
+    const list = here.filter((u) => FILTERS[filter][1](u) && finds([u.room.name, u.room.where], query));
     const catsAt = (s) => CATS.filter((c) => all.some((u) => u.start === s && u.rows.some((r) => r.cat === c))).map((c) => CAT_NAME[c]).join(', ');
     paint(el, `${v.starts.length > 1 ? `<div class="chips">${v.starts.map((s) => `<button data-ci-start="${s}" aria-pressed="${s === v.start}">${s ? clock(s, 'en') : 'No time set'} ${catsAt(s)}</button>`).join('')}</div>` : ''}
       <div class="tiles"><div class="tile main"><span>Rooms received and matching</span><b data-live="ok">${n('ok')} of ${here.length}</b><progress data-live="bar" max="${here.length || 1}" value="${n('ok')}"></progress></div>
@@ -72,7 +72,7 @@ export function checkIn(el, store) {
       if (!clash && v === regValue(old)) { e.target.value = v ?? ''; return; }
       store.setValue(checkId(u.room.id), d.ci, v, ids);
       seen = { key: d.ci, ids: idsOf(reg(u, d.ci)) };
-    } else for (const { cat } of u.rows) { const key = `${cat}.scriptsBy`; store.setValue(checkId(u.room.id), key, e.target.value.trim() || null, idsOf(reg(u, key))); }
+    } else for (const { cat } of u.rows) { const key = `${cat}.scriptsBy`; if (!isConflict(reg(u, key)) && (regValue(reg(u, key)) || '') === e.target.value.trim()) continue; store.setValue(checkId(u.room.id), key, e.target.value.trim() || null, idsOf(reg(u, key))); }
   });
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !(e.target.dataset.ci || 'ciBy' in e.target.dataset)) return;
