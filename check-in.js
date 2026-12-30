@@ -32,7 +32,7 @@ export function checkIn(el, store) {
   function card(u) {
     const brought = reg(u, `${u.rows[0].cat}.scriptsBy`), by = isConflict(brought) ? brought.h.map((h) => h.v).filter(Boolean).join(' or ') : regValue(brought) || '';
     const names = [...new Set([...store.people.map((p) => p.name), ...Object.values(store.room(u.room.id).f).flatMap((r) => r.h.map((h) => h.by))])].filter(Boolean).sort();
-    return `<div class="card checkin"><div class="roomhead"><div><h2>Room ${esc(u.room.name)}</h2><p class="quiet">${esc(u.room.where)} <span class="pill ${STATE[u.state][0]}">${STATE[u.state][1]}</span></p></div><button data-ci-close>Close</button></div>
+    return `<div class="card checkin" data-in="${esc(u.room.id)}"><div class="roomhead"><div><h2>Room ${esc(u.room.name)}</h2><p class="quiet">${esc(u.room.where)} <span class="pill ${STATE[u.state][0]}">${STATE[u.state][1]}</span></p></div><button data-ci-close>Close</button></div>
       <p class="quiet">Count the scripts first. The volunteer's number shows after you type yours, so the two counts stay independent.</p>
       <div class="cicats">${u.rows.map((row) => { const key = `${row.cat}.scripts`; return `<div class="cicat c-${row.cat}"><h3>${catMark(row.cat)}${CAT_NAME[row.cat]}</h3>
         <label class="cinum"><span>Answer scripts received</span><input inputmode="numeric" maxlength="4" data-ci="${key}" data-keep="ci.${key}" aria-label="${CAT_NAME[row.cat]} Answer scripts" value="${row.clash ? '' : row.got ?? ''}" placeholder="–"></label>${result(u, row)}</div>`; }).join('')}</div>
@@ -50,12 +50,12 @@ export function checkIn(el, store) {
     const q = query.trim().toLowerCase(), list = here.filter((u) => FILTERS[filter][1](u) && `${u.room.name} ${u.room.where}`.toLowerCase().includes(q));
     const catsAt = (s) => CATS.filter((c) => all.some((u) => u.start === s && u.rows.some((r) => r.cat === c))).map((c) => CAT_NAME[c]).join(', ');
     paint(el, `${v.starts.length > 1 ? `<div class="chips">${v.starts.map((s) => `<button data-ci-start="${s}" aria-pressed="${s === v.start}">${s ? clock(s, 'en') : 'No time set'} ${catsAt(s)}</button>`).join('')}</div>` : ''}
-      <div class="tiles"><div class="tile main"><span>Rooms received and matching</span><b>${n('ok')} of ${here.length}</b><progress max="${here.length || 1}" value="${n('ok')}"></progress></div>
-        <div class="tile ${n('bad') ? 'bad' : ''}"><span>Do not match</span><b>${n('bad')}</b></div><div class="tile"><span>Still to come</span><b>${n('waiting')}</b></div></div>
+      <div class="tiles"><div class="tile main"><span>Rooms received and matching</span><b data-live="ok">${n('ok')} of ${here.length}</b><progress data-live="bar" max="${here.length || 1}" value="${n('ok')}"></progress></div>
+        <div class="tile ${n('bad') ? 'bad' : ''}"><span>Do not match</span><b data-live="bad">${n('bad')}</b></div><div class="tile"><span>Still to come</span><b data-live="left">${n('waiting')}</b></div></div>
       ${open ? card(open) : ''}
       <input type="search" data-ci-search data-keep="ci.search" placeholder="Which room has arrived?" aria-label="Search rooms to receive" value="${esc(query)}">
       <div class="chips">${Object.entries(FILTERS).map(([k, [name, f]]) => `<button data-ci-filter="${k}" aria-pressed="${k === filter}">${name} ${here.filter(f).length}</button>`).join('')}</div>
-      <div class="roomgrid">${list.map((u) => `<button class="roombtn" data-ci-room="${esc(u.room.id)}"><b>${esc(u.room.name)}</b><small>${esc(u.room.where)}</small><span class="marks">${u.rows.map((r) => `${catMark(r.cat)}<span title="${CAT_NAME[r.cat]}">${r.cat}</span>`).join('')}</span><em class="${STATE[u.state][0]}">${STATE[u.state][1]}</em></button>`).join('') || '<p>No rooms here.</p>'}</div>`);
+      <div class="roomgrid">${list.map((u) => `<button class="roombtn" data-ci-room="${esc(u.room.id)}"><b>${esc(u.room.name)}</b><small>${esc(u.room.where)}</small><span class="marks">${u.rows.map((r) => `${catMark(r.cat)}<span title="${CAT_NAME[r.cat]}">${r.cat}</span>`).join('')}</span><em class="${STATE[u.state][0]}" data-live="${esc(u.room.id)}">${STATE[u.state][1]}</em></button>`).join('') || '<p>No rooms here.</p>'}</div>`);
     freeze(el, store.frozen, '[data-ci], [data-ci-by]');
   }
 

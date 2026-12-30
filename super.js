@@ -11,8 +11,10 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   let busy = '', showCodes = false, needId = false, size = 50, filter = 'all', rulesOpen = false;
 
   const val = (k) => esc(form[k] ?? '');
-  const note = (k) => (notes[k] ? `<p class="banner ${notes[k].ok ? 'good' : 'bad'}">${esc(notes[k].text)}</p>` : '');
-  const button = (what, text, more = '') => `<button data-su="${what}" ${more} ${busy ? 'disabled' : ''}>${busy === what ? 'Working…' : text}</button>`;
+  // Buttons say "Working…" themselves. Small links and files have no room for that, so the card says it.
+  let busyCard = '';
+  const note = (k) => (busy && busyCard === k && ['remove', 'allow', 'mail', 'drop', 'restore'].includes(busy) ? '<p class="wait" role="status">Working…</p>' : notes[k] ? `<p class="banner ${notes[k].ok ? 'good' : 'bad'}">${esc(notes[k].text)}</p>` : '');
+  const button = (what, text, more = '') => `<button data-su="${what}" ${more} ${busy ? 'disabled' : ''} ${busy === what ? 'aria-busy="true"' : ''}>${busy === what ? 'Working…' : text}</button>`;
 
   function lockCard() {
     return `<div class="card"><h2>Lock the exam</h2>
@@ -40,7 +42,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     const box = (k, label) => `<label>${label}<input data-f="${k}" data-keep="su.${k}" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" type="${showCodes ? 'text' : 'password'}" value="${esc(form[k] ?? d.codes?.[k] ?? '')}"></label>`;
     return `<div class="card"><h2>Access codes</h2><p>Changing a code signs out everyone who used the old one. Until they type the new code and are approved again, their pages show nothing. Counts already on their phones are kept.</p>
       ${d.codes ? `<div class="grid">${box('volunteer', 'Volunteer code')}${box('control', 'Control room code')}</div>
-      <div class="row">${button('codes', 'Save codes')}<button data-su="show">${showCodes ? 'Hide codes' : 'Show codes'}</button><button data-su="make">Suggest new codes</button></div>` : '<p class="quiet">Loading…</p>'}${note('codes')}</div>`;
+      <div class="row">${button('codes', 'Save codes')}<button data-su="show">${showCodes ? 'Hide codes' : 'Show codes'}</button><button data-su="make">Suggest new codes</button></div>` : '<p class="quiet wait">Loading…</p>'}${note('codes')}</div>`;
   }
   function peopleCard(d) {
     const seen = new Map(store.people.map((p) => [p.id, p])), codes = d.codes || {};
@@ -65,7 +67,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     const nameOf = new Map(d.members.map((m) => [m.id, m.name]));
     return `<div class="card"><h2>Activity log</h2><p class="quiet">Nobody can change or delete these lines. Offline counts are listed when they reach the internet.</p>
       <div class="chips">${kinds.map((k) => `<button data-su-filter="${esc(k)}" aria-pressed="${k === filter}">${k === 'all' ? 'All' : KIND[k] || esc(k)}</button>`).join('')}</div>
-      ${!d.log ? '<p class="quiet">Loading…</p>' : rows.length ? `<ul class="log">${rows.map((x) => `<li><small>${stamp(x.at)}</small><b>${esc(x.name)}${nameOf.get(x.uid) && nameOf.get(x.uid) !== x.name ? ` <small>signed in as ${esc(nameOf.get(x.uid))}</small>` : ''}</b><span>${x.room ? `Room ${esc(x.room)}` : KIND[x.kind] || esc(x.kind)}</span><p>${esc(x.text)}</p></li>`).join('')}</ul>` : '<p class="quiet">Nothing yet.</p>'}
+      ${!d.log ? '<p class="quiet wait">Loading…</p>' : rows.length ? `<ul class="log">${rows.map((x) => `<li><small>${stamp(x.at)}</small><b>${esc(x.name)}${nameOf.get(x.uid) && nameOf.get(x.uid) !== x.name ? ` <small>signed in as ${esc(nameOf.get(x.uid))}</small>` : ''}</b><span>${x.room ? `Room ${esc(x.room)}` : KIND[x.kind] || esc(x.kind)}</span><p>${esc(x.text)}</p></li>`).join('')}</ul>` : '<p class="quiet">Nothing yet.</p>'}
       ${d.log?.length >= size ? '<button data-su="older">Show older</button>' : ''}</div>`;
   }
   function draw() {
@@ -81,7 +83,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   const by = (list, b) => s.data[list].find((x) => x.id === b.dataset.id);
   const run = async (what, card, fn, done) => {
     if (busy) return;
-    busy = what; delete notes[card]; draw();
+    busy = what; busyCard = card; delete notes[card]; draw();
     try { const r = await fn(); notes[card] = { ok: true, text: typeof done === 'function' ? done(r) : done }; } catch (e) {
       notes[card] = { ok: false, text: e.message };
       if (e.setup) rulesOpen = true;

@@ -1,6 +1,7 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
 import { shortId } from './approve.js';
 import { roomNews } from './assign.js';
+import { compare, appear } from './motion.js';
 import { roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
@@ -29,6 +30,7 @@ const painted = new WeakMap();
 export function paint(el, html, force = false) {
   // Leaving an unchanged section alone keeps open date and time pickers open.
   if (!force && painted.get(el) === html && el.innerHTML) return;
+  const settle = painted.get(el) ? compare(el) : null; // the first drawing is not news
   painted.set(el, html);
   const a = document.activeElement, keep = el.contains(a) && a.dataset.keep;
   const value = keep && 'value' in a ? a.value : null;
@@ -43,6 +45,7 @@ export function paint(el, html, force = false) {
     const old = files.find((f) => Object.keys(f.dataset).join() === Object.keys(n.dataset).join());
     if (old) n.replaceWith(old);
   }
+  settle?.();
   if (!keep) return;
   const n = el.querySelector(`[data-keep="${CSS.escape(keep)}"]`);
   if (!n) return;
@@ -85,7 +88,7 @@ export function roomEditor(el, store, { control = false } = {}) {
     const plan = store.setup.rooms.find((r) => r.id === id) || { id, name: id, where: 'Not in the seat plan', cats: {} };
     const room = store.room(id), cats = roomCats(plan, room), notes = notesOf(room);
     const mine = store.canEdit(id), holder = store.holder(id);
-    const state = !store.configured ? '' : store.isUnsent(id) ? '<span class="pill warn">Not sent yet</span>' : Object.keys(room.f).length || notes.length ? '<span class="pill ok">Sent</span>' : '';
+    const state = !store.configured ? '' : store.isUnsent(id) ? `<span class="pill warn" data-live="${esc(id)}.sent">Not sent yet</span>` : Object.keys(room.f).length || notes.length ? `<span class="pill ok" data-live="${esc(id)}.sent">Sent</span>` : '';
     paint(el, `<div class="roomhead"><div><h2>Room ${esc(plan.name)}</h2><p class="quiet">${esc(plan.where)}</p></div>${state}<button data-close>Close</button></div>
       ${mine ? '' : `<p class="banner"><b>You can only look at this room.</b> ${holder ? `It is assigned to ${esc(holder.name)}.` : 'It is not assigned to anyone.'} The control room can assign it to you.</p>`}
       ${store.unseen(id) ? '<p class="banner warn">You are offline. If somebody has already counted here, you cannot see it yet.</p>' : ''}
@@ -100,7 +103,7 @@ export function roomEditor(el, store, { control = false } = {}) {
           ${row.extra ? ` For information: ${Math.abs(row.extra)} ${row.extra > 0 ? 'more' : 'fewer'} papers sent than seats.` : ''}</p></div>`;
       }).join('')}
       <div class="card"><h3>Notes</h3>
-        ${notes.map((n) => `<p class="note">${esc(n.t)} <small>${who(n)}</small></p>`).join('')}
+        ${notes.map((n) => `<p class="note" data-in="${esc(n.t)}${n.at}">${esc(n.t)} <small>${who(n)}</small></p>`).join('')}
         <textarea rows="2" maxlength="500" data-note data-keep="note" placeholder="Example: 1 torn paper replaced. Do not write student names.">${esc(noteDraft)}</textarea>
         <button data-addnote>Add note</button></div>`, force);
     freeze(el, store.frozen || !mine, '[data-num], [data-key], [data-pick], [data-note], [data-addnote]');
@@ -159,7 +162,7 @@ export function roomPicker(el, store) {
     const card = (r) => {
         const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
         const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}"><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}">${state[1]}</em>` : ''}</a>`;
+        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small><span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
     };
     const search = `<input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">`;
     if (store.limited) {
@@ -211,7 +214,7 @@ export function drawStatus(store) {
     live: store.frozen ? ['warn', n ? `Counts locked, ${rooms}` : 'Counts locked'] : n ? ['warn', `Sending ${n === 1 ? '1 room' : `${n} rooms`}…`] : stuck ? ['warn', `Live, ${stuck} ${stuck === 1 ? 'room' : 'rooms'} not sent`] : ['ok', 'Live, all sent'],
     offline: ['warn', n ? `Offline, ${rooms}` : 'Offline'],
   }[store.status];
-  el.className = `pill ${cls}`;
+  el.className = `pill ${cls}${navigator.onLine && (store.status === 'connecting' || (store.status === 'live' && n && !store.frozen)) ? ' busy' : ''}`;
   el.textContent = text;
   const a = [];
   if (store.problem) a.push(`<p class="banner bad">${esc(store.problem)}</p>`);
@@ -222,7 +225,11 @@ export function drawStatus(store) {
   a.push(roomNews(store));
   a.push(messageBanner(store));
   // Drawn only when it changes, so that a tap on the message is never lost.
-  if (a.join('') !== alerts) { alerts = a.join(''); $('#alerts').innerHTML = alerts; }
+  if (a.join('') !== alerts) {
+    const before = new Set([...$('#alerts').children].map((x) => x.textContent));
+    alerts = a.join(''); $('#alerts').innerHTML = alerts;
+    for (const x of $('#alerts').children) if (!before.has(x.textContent)) appear(x);
+  }
 }
 
 // Name first, then an access code if the site is connected to Firebase.
@@ -245,7 +252,7 @@ export function joinCard(el, store, role, onSuper) {
     }
     if (store.configured && w.role && !needCode && !editing) {
       const n = store.unsent().length;
-      paint(el, `<div class="card join" role="status"><h2>${store.status === 'waiting' ? 'Waiting for approval' : 'Checking your sign-in'}</h2>
+      paint(el, `<div class="card join" role="status"><h2 class="${navigator.onLine ? 'wait' : ''}">${store.status === 'waiting' ? 'Waiting for approval' : 'Checking your sign-in'}</h2>
         ${store.status === 'waiting' ? `<p>Your code is right, <b>${esc(w.name)}</b>. ${role === 'control' ? 'Someone already in the control room, or a superadmin,' : 'The control room'} must let you in. Keep this page open. It opens by itself.</p><p class="quiet">Your number, if they ask</p><p class="mynumber">${esc(shortId(store.uid))}</p>` : '<p class="quiet">This needs internet. The page opens by itself when the answer arrives.</p>'}
         ${n ? `<p class="banner warn">${n} ${n === 1 ? 'room is' : 'rooms are'} not sent. The counts are safe on this device and go after you are let in. Do not clear this browser.</p>` : ''}
         <div class="row"><button class="link" data-edit>Change name or code</button></div></div>`);
@@ -256,7 +263,7 @@ export function joinCard(el, store, role, onSuper) {
       <label>Your name<input name="who" maxlength="60" required value="${esc(w.name || '')}" data-keep="who" autocomplete="name"></label>
       ${code ? `<label>${label}<input name="code" placeholder="From the academic team" maxlength="60" data-keep="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}
-      <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : code ? 'Connect' : 'Start'}</button>
+      <button class="primary" ${busy ? 'disabled aria-busy="true"' : ''}>${busy ? 'Connecting…' : code ? 'Connect' : 'Start'}</button>
       ${store.open ? '<button type="button" class="link" data-cancel>Cancel</button>' : ''}${code ? '<p class="quiet">After the right code, wait until you are approved. Then the page also works without internet.</p>' : ''}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
   }
   function drawSuper() {
@@ -264,8 +271,8 @@ export function joinCard(el, store, role, onSuper) {
       <label>Email<input name="email" type="email" maxlength="200" required value="${esc(email)}" data-keep="email" autocomplete="username"></label>
       <label>Password<input name="password" type="password" maxlength="200" data-keep="password" autocomplete="current-password"></label>
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}${done ? `<p class="banner good">${esc(done)}</p>` : ''}
-      <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Signing in…' : 'Sign in'}</button>
-      <div class="row"><button type="button" class="link" data-forgot>Forgot password</button>${store.open ? '<button type="button" class="link" data-codes>Cancel</button>' : ''}</div></form>`);
+      <button class="primary" ${busy ? 'disabled' : ''} ${busy === true ? 'aria-busy="true"' : ''}>${busy === true ? 'Signing in…' : 'Sign in'}</button>
+      <div class="row"><button type="button" class="link" data-forgot ${busy ? 'disabled' : ''} ${busy === 'forgot' ? 'aria-busy="true"' : ''}>${busy === 'forgot' ? 'Sending the email…' : 'Forgot password'}</button>${store.open ? '<button type="button" class="link" data-codes>Cancel</button>' : ''}</div></form>`);
   }
   async function submitSuper(f) {
     email = f.email.value.trim(); const password = f.password.value;
@@ -297,8 +304,8 @@ export function joinCard(el, store, role, onSuper) {
     if ('forgot' in d) {
       email = $('[name=email]', el).value.trim(); message = done = '';
       if (!email) message = 'Write your email first.';
-      else try { await store.superadmin.forgot(email); done = 'If that address has an account, an email with a link is on its way. Look in the spam folder too.'; } catch (x) { message = x.message; }
-      draw();
+      else try { busy = 'forgot'; draw(); await store.superadmin.forgot(email); done = 'If that address has an account, an email with a link is on its way. Look in the spam folder too.'; } catch (x) { message = x.message; }
+      busy = false; draw();
     }
     if ('edit' in e.target.dataset) { editing = true; draw(); }
     if ('cancel' in d) { editing = false; message = ''; draw(); }

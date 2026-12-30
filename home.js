@@ -24,6 +24,6 @@ document.querySelector('#lang').addEventListener('click', () => {
   render();
 });
 render();
-const take = (x) => { plan = x.plan; render(); };
-getPlan(take).then(take, () => {});
+const take = (x) => { plan = x.plan; document.querySelector('#event').hidden = false; render(); };
+getPlan(take).then(take, () => { document.querySelector('#event').hidden = true; });
 navigator.serviceWorker?.register('sw.js').catch(() => {}); // also saves the seat finder for offline use
