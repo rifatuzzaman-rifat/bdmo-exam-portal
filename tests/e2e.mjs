@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, extname, normalize } from 'node:path';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -40,6 +40,16 @@ const field = (page, name) => page.getByLabel(name, { exact: true });
 async function joinAs(page, name, code) {
   await page.fill('[name=who]', name); await page.fill('[name=code]', code); await page.click('#join .primary');
 }
+// Most steps are not about approval, so somebody approves everyone at once in the background.
+let letAll = true, done = false;
+const approver = (async () => {
+  while (!done) {
+    if (letAll) await env.withSecurityRulesDisabled(async (x) => { const q = await getDocs(query(collection(x.firestore(), 'members'), where('state', '==', 'waiting'))); if (letAll) for (const m of q.docs) await updateDoc(m.ref, { state: 'approved' }); }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 200));
+  }
+})();
+// Nothing but the sign-in may be on the page.
+const bare = async (page) => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('main > section, main > nav, main > div, dialog[open]')].filter((x) => x.id !== 'join' && x.id !== 'alerts' && x.offsetHeight && x.innerText.trim()).map((x) => x.id || x.className)), []);
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 try {
@@ -90,7 +100,7 @@ try {
   // Live sync
   const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');
   await c.page.goto(`${base}/admin.html`);
-  await c.shot('signin');
+  await c.shot('signin'); await bare(c.page);
   await joinAs(c.page, 'Control', 'wrong-code-here'); await has(c.page, '#join', 'not right');
   await joinAs(c.page, 'Control', 'ctl-code-2027'); await has(c.page, '#status', 'Live');
   await c.page.click('[data-tab=plan]');
@@ -286,6 +296,36 @@ try {
   await m.ctx.close();
   step('one person does both jobs in the control room page');
 
+  // Approval
+  letAll = false;
+  const [q1, q2, q3, q4] = [await device('new-volunteer'), await device('new-control'), await device('third'), await device('fourth')];
+  for (const [d, f] of [[q1, 'report'], [q2, 'admin'], [q3, 'report'], [q4, 'report']]) await d.page.goto(`${base}/${f}.html`);
+  await joinAs(q1.page, 'Sadia', 'some-wrong-code'); await has(q1.page, '#join .bad', 'not right'); await bare(q1.page); assert.equal(await q1.page.getByText('offline for now').count(), 0);
+  await joinAs(q1.page, 'Sadia', 'vol-code-2027'); await has(q1.page, '#join h2', 'Waiting for approval'); await has(q1.page, '#status', 'Waiting for approval'); await bare(q1.page); await q1.shot('approval-waiting');
+  await q1.page.reload(); await has(q1.page, '#join h2', 'Waiting for approval'); await has(q1.page, '#offline', 'Ready to work offline');
+  await q1.ctx.setOffline(true); await q1.page.reload(); await has(q1.page, '#join h2', 'Checking your sign-in'); await bare(q1.page); await q1.shot('approval-offline');
+  await q1.page.click('[data-edit]'); await q1.page.fill('[name=code]', 'vol-code-2027'); await q1.page.click('#join .primary'); await has(q1.page, '#join .bad', 'No internet'); await bare(q1.page);
+  await q1.ctx.setOffline(false); await q1.page.reload(); await has(q1.page, '#join h2', 'Waiting for approval');
+  await joinAs(q2.page, 'Imran', 'ctl-code-2027'); await has(q2.page, '#join h2', 'Waiting for approval'); await bare(q2.page);
+  await has(c.page, '#approve li', 'Imran'); await has(c.page, '#approve li:has-text("Sadia")', await q1.page.locator('.mynumber').innerText()); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('approval-list');
+  await c.page.click('#approve li:has-text("Sadia") [data-ok]'); await has(q1.page, '#status', 'Live'); await has(q1.page, '.roombtn', 'S 401');
+  await c.page.click('#approve li:has-text("Imran") [data-no]'); await has(q2.page, '#alerts', 'was declined'); await bare(q2.page); await q2.shot('approval-declined'); await q2.page.reload(); await has(q2.page, '#join', 'Control room sign-in'); await bare(q2.page);
+  await joinAs(q2.page, 'Imran', 'ctl-code-2027'); await c.page.click('#approve li:has-text("Imran") [data-ok]'); await has(q2.page, '#status', 'Live'); await q2.page.locator('#tabs').waitFor();
+  // Approved people work offline, also after a reload, and a new name needs no new approval
+  await q1.ctx.setOffline(true); await q1.page.reload(); await q1.page.click('.roombtn:has-text("S 305")'); await q1.page.getByLabel('Junior Present plus one').click(); await has(q1.page, '#status', '1 room not sent');
+  await q1.ctx.setOffline(false); await has(q1.page, '#status', 'all sent'); await q1.page.click('#join [data-edit]'); await joinAs(q1.page, 'Sadia K', 'vol-code-2027'); await has(q1.page, '#join', 'Entering as Sadia K'); await has(q1.page, '#status', 'Live');
+  // A wrong code typed by somebody already in does not throw them out
+  await q1.page.click('#join [data-edit]'); await joinAs(q1.page, 'Sadia K', 'some-wrong-code'); await has(q1.page, '#join .bad', 'not right'); await q1.page.click('[data-cancel]'); await has(q1.page, '#status', 'Live'); await has(q1.page, '.roomhead', 'S 305');
+  await joinAs(q3.page, 'Three', 'vol-code-2027'); await joinAs(q4.page, 'Four', 'vol-code-2027'); await has(q2.page, '#approve', 'Approve all 2'); await q2.page.evaluate(() => scrollTo(0, 0)); await q2.shot('approval-phone'); assert.ok(await wide(q2.page) <= 0, 'approval list scrolls sideways');
+  await q2.page.click('[data-ok-all]'); for (const d of [q3, q4]) await has(d.page, '#status', 'Live'); await c.page.locator('#approve').waitFor({ state: 'hidden' });
+  // Before the new rules are published, the new pages work as today. After it, those people wait too.
+  await setRules(readFileSync('tests/firestore-before-approval.rules', 'utf8')); const q5 = await device('old-rules'); await q5.page.goto(`${base}/report.html`); await joinAs(q5.page, 'Early', 'vol-code-2027'); await has(q5.page, '#status', 'Live'); await q5.page.locator('.roombtn').first().waitFor();
+  await setRules(rules); await q5.page.reload(); await has(q5.page, '#join', 'Volunteer sign-in'); await bare(q5.page); await joinAs(q5.page, 'Early', 'vol-code-2027'); await has(q5.page, '#join h2', 'Waiting for approval');
+  await c.page.reload(); await c.page.click('#approve li:has-text("Early") [data-ok]'); await has(q5.page, '#status', 'Live');
+  for (const d of [q1, q2, q3, q4, q5]) await d.ctx.close();
+  await c.page.reload(); await has(c.page, '#status', 'Live'); letAll = true;
+  step('nobody sees anything before approval, online or offline; approve, decline, approve all; approved phones work offline');
+
   // Changing the code locks volunteers out
   await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), { volunteer: 'new-code-2027', control: 'ctl-code-2027' }));
   await a.page.getByLabel('Primary Returned plus one').click();
@@ -379,7 +419,7 @@ try {
   await w.page.click('summary:has-text("1 removed")'); await su('allow'); await note('can enter the code again'); await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live');
   await w.page.fill('[data-f=volunteer]', 'short'); await su('codes'); await note('at least 8'); await su('make'); const fresh = await field(w.page, 'Volunteer code').inputValue(), ctl = await field(w.page, 'Control room code').inputValue(); await su('codes'); await note('Codes changed');
   await has(a.page, '#status', 'Not connected'); await has(c.page, '#status', 'Not connected'); // open pages find out by themselves
-  await a.page.getByLabel('Primary Returned plus one').click(); await has(a.page, '#status', 'Not connected, 1 room not sent'); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');
+  await bare(a.page); await bare(c.page); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');
   await c.page.reload(); await joinAs(c.page, 'Control', ctl); await has(c.page, '#status', 'Live'); await has(w.page, '.log', 'Volunteer and Control room code changed'); assert.ok(!(await w.page.locator('.log').innerText()).includes(fresh), 'codes never enter the log');
   // Hand the plan back, and sign out
   await su('planopen'); await note('The control room can change'); await c.page.click('[data-tab=plan]'); await c.page.locator('[data-do=saveplan]').waitFor(); await w.page.click('[data-signout]'); await has(w.page, '#status', 'Not connected'); assert.equal(await w.page.locator('#tabs [data-tab=super]').isVisible(), false);
@@ -401,4 +441,4 @@ try {
   console.error('FAILED', e, errors);
   process.exitCode = 1;
   if (process.env.SHOTS) for (const [i, x] of browser.contexts().entries()) for (const p of x.pages()) await p.screenshot({ path: `${process.env.SHOTS}/fail-${i}.png` }).catch(() => {});
-} finally { await browser.close(); await env.cleanup(); server.close(); }
+} finally { done = true; await approver; await browser.close(); await env.cleanup(); server.close(); }

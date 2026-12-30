@@ -42,7 +42,7 @@ In Firestore, open **Data** and press **Start collection**:
 - Field `volunteer`, type string: the code for volunteers
 - Field `control`, type string: a different code for the control room
 
-Each code needs at least 8 characters. Use something hard to guess. Changing a code here signs out everyone who used the old one.
+Each code needs at least 8 characters. Use something hard to guess. Changing a code here signs out everyone who used the old one, and they wait for approval again.
 
 ### 4. The website
 The address is `https://bdmo-exam-portal.vercel.app/`. Vercel publishes `main` by itself after every merge.
@@ -50,8 +50,8 @@ The site needs no build step, so any plain file host works. The older address, `
 
 Use one address for everyone. Phones keep sign-ins and unsent counts separately for each address, although counts that are sent reach the same place.
 
-### 5. Superadmin (optional, one time)
-Until this is done, everything works with the two codes alone.
+### 5. Superadmin (one time, needed)
+The right code alone opens nothing, so the first control room device must be approved by a superadmin.
 1. **Authentication > Sign-in method**: turn on **Email/Password**. Leave Anonymous on.
 2. **Authentication > Users > Add user**: your email and a strong password you use nowhere else. Copy the **User UID** from the list.
 3. **Firestore > Rules**: paste [`firestore.rules`](firestore.rules) and press **Publish**.
@@ -63,7 +63,23 @@ The first superadmin adds others on the page. Only the first can add or remove t
 
 What it does: change codes, remove people, lock the seat plan, lock and reopen counts, message everyone, publish the plan, open an earlier backup, and read the activity log.
 
-If a superadmin cannot sign in on the day: volunteers and the control room are not affected. To undo a lock by hand, open `portal/state` in Firestore and set `planLocked` to false or `frozen` to an empty string.
+If a superadmin cannot sign in on the day: people who are already approved are not affected, and the control room can approve others. If nobody is approved yet, open the person's document under `members` in Firestore and set `state` to `approved`. To undo a lock by hand, open `portal/state` in Firestore and set `planLocked` to false or `frozen` to an empty string.
+
+## Signing in and approval
+The room report and the control room show nothing until a person is let in. The student page, seat helper and home page stay open to everyone.
+
+1. The person types their name and the right code. A wrong code only shows an error.
+2. Their screen says **Waiting for approval** with a short number.
+3. The control room, or a superadmin, sees them at the top of every tab and presses **Approve** or **Decline**. **Approve all** takes everyone waiting.
+4. Their page opens by itself. From then on it also works without internet, after a reload too.
+
+- People with the control room code wait too. Somebody already in the control room, or a superadmin, lets them in.
+- Superadmins use their password and need no approval.
+- Signing in and approval need internet. Approve everyone's own phone the day before.
+- An approval belongs to that browser on that phone. It ends when the code changes or a superadmin removes the person. A phone that is offline finds out when it is online again.
+- Counts not sent stay on the phone while a person waits, and go after approval.
+- The limits are in `firestore.rules`, so they hold even if somebody changes the page.
+- When updating from an earlier version, put the website online first and publish the rules after it. Older pages cannot sign in with the new rules.
 
 ## Before each exam
 
@@ -75,7 +91,7 @@ If a superadmin cannot sign in on the day: volunteers and the control room are n
 3. Press **Save plan**.
 4. **Superadmin > Publish seat plan to students**. After the first time, **Save plan** by a superadmin publishes by itself. As a spare, or if publishing is not set up, press **Save student file**, then replace `data.json` in this repository with it. Students see the new plan within about 10 minutes.
 5. Rehearse, then press **Start fresh** so the real exam starts from zero. Do step 4 again.
-6. Ask everyone to open their page once on good internet, until it says it is ready to work offline.
+6. Ask everyone to sign in on good internet, approve them, and let them keep the page open until it says it is ready to work offline.
 7. Print the blank room sheets as a paper backup.
 
 A roll range such as 114462-539856 does not say how many students sit there, so add the seat numbers.
