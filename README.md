@@ -180,3 +180,7 @@ npm run test:situations # what people do on exam day: Back while typing, two peo
 npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 ```
 `data.json` and `config.js` can be edited on GitHub without running anything.
+
+## Logos
+
+`logo.png` (name logo), `logo-mark.png` (its blue mark), `festival.webp` (গণিত উৎসব ২০২৭, front page) and `slogan.webp` (above the footer on the front page, seat finder and seat helper) are small copies of the official pictures. `share.png` is the preview shown when the link is shared. For the next festival, replace `festival.webp` and `slogan.webp` with pictures of the same size, update `share.png`, and run `npm run stamp`.
