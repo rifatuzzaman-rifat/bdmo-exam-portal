@@ -3,7 +3,7 @@ import { getPlan } from './plan.js';
 import { appear, pop, smooth } from './motion.js';
 
 const T = {
-  bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', org: 'বাংলাদেশ গণিত অলিম্পিয়াড',
+  bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম',
     title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
     pick: 'আগে তোমার ক্যাটাগরি বেছে নাও।', bad: 'রোল নম্বরটি ঠিক নয়। প্রবেশপত্র দেখে আবার লেখো।',
@@ -14,7 +14,7 @@ const T = {
     load: 'আসন তালিকা আনা হচ্ছে…', fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
-  en: { by: 'Created by', team: 'BdMO Academic Team', org: 'Bangladesh Mathematical Olympiad',
+  en: { by: 'Created by', team: 'BdMO Academic Team',
     title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',
     pick: 'Choose your category first.', bad: 'That is not a roll number. Check your admit card and type it again.',
