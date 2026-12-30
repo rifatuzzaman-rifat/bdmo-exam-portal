@@ -183,4 +183,4 @@ npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 
 ## Logos
 
-`logo.png` (name logo), `logo-mark.png` (its blue mark), `festival.webp` (গণিত উৎসব ২০২৭, front page) and `slogan.webp` (above the footer on the front page, seat finder and seat helper) are small copies of the official pictures. `share.png` is the preview shown when the link is shared. For the next festival, replace `festival.webp` and `slogan.webp` with pictures of the same size, update `share.png`, and run `npm run stamp`.
+`logo.png` (name logo), `logo-mark.png` (its blue mark), `festival.webp` (গণিত উৎসব ২০২৭, front page) and `slogan.webp` (in the footer) are small copies of the official pictures. `footer.svg` is the drawing along the bottom of the footer. `share.png` is the preview shown when the link is shared. For the next festival, replace `festival.webp` and `slogan.webp` with pictures of the same size, update `share.png`, and run `npm run stamp`.
