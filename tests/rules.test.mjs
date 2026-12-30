@@ -5,7 +5,11 @@ import { doc, getDoc, setDoc, deleteDoc, getDocs, collection, serverTimestamp, u
 let env;
 const V = 'volunteer-code-1', C = 'control-code-1';
 const as = (u) => (u ? env.authenticatedContext(u) : env.unauthenticatedContext()).firestore();
-const join = (u, role, code) => setDoc(doc(as(u), 'members', u), { name: u, role, code });
+const ask = (u, role, code, x = {}) => setDoc(doc(as(u), 'members', u), { name: u, role, code, state: 'waiting', ...x });
+const join = async (u, role, code) => {
+  await ask(u, role, code);
+  await env.withSecurityRulesDisabled((x) => updateDoc(doc(x.firestore(), 'members', u), { state: 'approved' }));
+};
 const codes = (v) => env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), 'private/codes'), v));
 const room = { json: '{}', by: 'x' };
 before(async () => {
@@ -50,11 +54,11 @@ test('who is working', async () => {
 test('help requests', async () => {
   await assertSucceeds(join('w', 'volunteer', V));
   const ref = (u, id = 'h1') => doc(as(u), 'events/e/help', id);
-  const ask = (u, x = {}, id) => setDoc(ref(u, id), { uid: u, name: u, room: 'r', roomName: 'R', kind: 'papers', text: '', made: 1, state: 'open', by: '', replies: [], stateAt: serverTimestamp(), ...x });
+  const request = (u, x = {}, id) => setDoc(ref(u, id), { uid: u, name: u, room: 'r', roomName: 'R', kind: 'papers', text: '', made: 1, state: 'open', by: '', replies: [], stateAt: serverTimestamp(), ...x });
   await assertSucceeds(getDoc(ref('v')));
-  await assertSucceeds(ask('v'));
-  for (const bad of [{ uid: 'w' }, { kind: 'x' }, { text: 'x'.repeat(301) }, { state: 'resolved' }, { extra: 1 }, { replies: [1] }]) await assertFails(ask('v', bad, 'h2'));
-  await assertFails(ask('stranger', {}, 'h3'));
+  await assertSucceeds(request('v'));
+  for (const bad of [{ uid: 'w' }, { kind: 'x' }, { text: 'x'.repeat(301) }, { state: 'resolved' }, { extra: 1 }, { replies: [1] }]) await assertFails(request('v', bad, 'h2'));
+  await assertFails(request('stranger', {}, 'h3'));
   await assertFails(getDoc(ref('w')));
   await assertFails(getDocs(collection(as('w'), 'events/e/help')));
   await assertSucceeds(getDocs(query(collection(as('v'), 'events/e/help'), where('uid', '==', 'v'))));
@@ -158,4 +162,40 @@ test('the log cannot be read by others, forged or changed', async () => {
   await assertFails(log(as('stranger'), 'l3', entry('stranger')));
   await assertFails(getDocs(collection(as('c'), 'log'))); await assertSucceeds(getDocs(collection(by('first'), 'log')));
   for (const db of [as('v'), by('first')]) { await assertFails(updateDoc(doc(db, 'log/l1'), { text: 'x' })); await assertFails(deleteDoc(doc(db, 'log/l1'))); }
+});
+test('a right code opens nothing until somebody approves', async () => {
+  const me = (db, id) => doc(db, 'members', id), say = (db, id, state, x = {}) => updateDoc(me(db, id), { state, okBy: 'x', okAt: serverTimestamp(), ...x });
+  const closed = async (u) => {
+    for (const p of ['portal/current', 'events/e/counts/r', 'portal/state']) await assertFails(getDoc(doc(as(u), p)));
+    await assertFails(setDoc(doc(as(u), 'events/e/counts/r'), room));
+    await assertFails(setDoc(doc(as(u), 'events/e/presence', u), { name: u, room: 'r', state: 'here', at: serverTimestamp() }));
+  };
+  // The page from before approvals, and people who approve themselves
+  await assertFails(setDoc(me(as('n1'), 'n1'), { name: 'n1', role: 'volunteer', code: V }));
+  await assertFails(ask('n1', 'volunteer', V, { state: 'approved' })); await assertFails(ask('n1', 'volunteer', V, { okBy: 'me' }));
+  await assertFails(ask('n1', 'volunteer', 'wrong-code'));
+  await assertSucceeds(ask('n1', 'volunteer', V)); await assertSucceeds(ask('n2', 'control', C)); await closed('n1'); await closed('n2');
+  for (const u of ['n1', 'n2', 'v', 'stranger']) await assertFails(say(as(u), 'n1', 'approved'));
+  await assertFails(ask('n1', 'volunteer', V, { state: 'approved' }));
+  await assertSucceeds(getDoc(me(as('n1'), 'n1'))); await assertFails(getDoc(me(as('n1'), 'n2')));
+  // Who may see the list
+  const list = (db, state = 'waiting') => getDocs(query(collection(db, 'members'), where('state', '==', state)));
+  await assertSucceeds(list(as('c'))); await assertSucceeds(list(by('first'))); await assertFails(list(as('c'), 'approved'));
+  for (const u of ['v', 'n1', 'n2']) await assertFails(list(as(u)));
+  // Only the answer can be written
+  await assertFails(say(as('c'), 'n1', 'approved', { role: 'control' })); await assertFails(say(as('c'), 'n1', 'approved', { code: C })); await assertFails(say(as('c'), 'n1', 'boss'));
+  await assertFails(say(as('c'), 'n1', 'approved', { okAt: new Date(2030, 1) }));
+  await assertSucceeds(say(as('c'), 'n1', 'approved')); await assertSucceeds(getDoc(doc(as('n1'), 'portal/current')));
+  await assertFails(say(as('c'), 'n1', 'declined')); // only a superadmin takes somebody out again
+  await assertSucceeds(say(as('c'), 'n2', 'declined')); await closed('n2'); await assertFails(ask('n2', 'control', C, { state: 'approved' }));
+  await assertSucceeds(ask('n2', 'control', C)); await assertSucceeds(say(by('first'), 'n2', 'approved')); await assertSucceeds(list(as('n2')));
+  // A new name keeps the approval, another role does not
+  await assertSucceeds(ask('n1', 'volunteer', V, { state: 'approved', name: 'New name' }));
+  await assertFails(ask('n1', 'control', C, { state: 'approved' })); await assertSucceeds(ask('n1', 'control', C)); await closed('n1');
+  // A new code needs a new approval
+  await codes({ volunteer: V, control: 'control-code-2' }); await closed('n2');
+  await assertFails(ask('n2', 'control', 'control-code-2', { state: 'approved' })); await assertSucceeds(ask('n2', 'control', 'control-code-2')); await closed('n2');
+  await codes({ volunteer: V, control: C });
+  const log = (db, u, id) => setDoc(doc(db, 'log', id), entry(u, { kind: 'approve' }));
+  await assertSucceeds(log(as('c'), 'c', 'a1')); await assertFails(log(as('v'), 'v', 'a2'));
 });

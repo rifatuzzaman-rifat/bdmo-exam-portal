@@ -2,7 +2,7 @@
 import { esc, stamp, newCode, publishRules, publicPlan } from './core.js';
 import { paint, saveBackup } from './room-editor.js';
 
-const KIND = { counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
+const KIND = { approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
 
 export function superDesk(el, store, { livePlan, published, updateStudents }) {
   const s = store.superadmin;
@@ -38,13 +38,13 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   }
   function codesCard(d) {
     const box = (k, label) => `<label>${label}<input data-f="${k}" data-keep="su.${k}" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" type="${showCodes ? 'text' : 'password'}" value="${esc(form[k] ?? d.codes?.[k] ?? '')}"></label>`;
-    return `<div class="card"><h2>Access codes</h2><p>Changing a code signs out everyone who used the old one. They keep their counts and type the new code.</p>
+    return `<div class="card"><h2>Access codes</h2><p>Changing a code signs out everyone who used the old one. Until they type the new code and are approved again, their pages show nothing. Counts already on their phones are kept.</p>
       ${d.codes ? `<div class="grid">${box('volunteer', 'Volunteer code')}${box('control', 'Control room code')}</div>
       <div class="row">${button('codes', 'Save codes')}<button data-su="show">${showCodes ? 'Hide codes' : 'Show codes'}</button><button data-su="make">Suggest new codes</button></div>` : '<p class="quiet">Loading…</p>'}${note('codes')}</div>`;
   }
   function peopleCard(d) {
     const seen = new Map(store.people.map((p) => [p.id, p])), codes = d.codes || {};
-    const list = d.members.filter((m) => m.role !== 'removed' && m.code === codes[m.role]).sort((a, b) => b.at - a.at), out = d.members.filter((m) => m.role === 'removed');
+    const list = d.members.filter((m) => m.role !== 'removed' && !['waiting', 'declined'].includes(m.state) && m.code === codes[m.role]).sort((a, b) => b.at - a.at), out = d.members.filter((m) => m.role === 'removed');
     const row = (m, action) => { const p = seen.get(m.id); return `<li><b>${esc(m.name || 'Unknown')}</b><span>${action}</span><small>${m.role === 'removed' ? 'Removed' : m.role === 'control' ? 'Control room' : 'Volunteer'}, ${m.role === 'removed' ? '' : 'signed in '}${stamp(m.at)}${p ? `, last seen ${stamp(p.at)}` : ''}</small></li>`; };
     return `<div class="card"><div class="cardhead"><h2>Who is signed in</h2><span class="pill">${list.length}</span></div>
       <p class="quiet">One line for each phone or computer. A removed person who still knows the code can come back on another device, so change the code too.</p>
@@ -71,7 +71,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   function draw() {
     s.watch(true, size);
     const d = s.data;
-    if (!d || store.status === 'needcode') { paint(el, '<p class="banner warn">Connect to the internet to use the superadmin page. The other tabs keep working.</p>'); return; }
+    if (!d || !store.open) { paint(el, '<p class="banner warn">Connect to the internet to use the superadmin page. The other tabs keep working.</p>'); return; }
     paint(el, `<div class="desks">${lockCard()}${messageCard()}${publishCard()}${codesCard(d)}${peopleCard(d)}${adminsCard(d)}
       <div class="card"><h2>Open an earlier backup</h2><p>Puts the rooms, times and every number back to what a backup file says. A backup of the present counts is saved first. Notes written since then stay.</p>
         <label class="button">Choose a backup file<input type="file" data-restore hidden accept=".json,.txt,application/json,text/plain"></label>${note('restore')}</div></div>${logCard(d)}`);
@@ -107,11 +107,11 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
       const c = { volunteer: (form.volunteer ?? s.data.codes.volunteer).trim(), control: (form.control ?? s.data.codes.control).trim() }, old = s.data.codes;
       const wrong = Math.min(c.volunteer.length, c.control.length) < 8 ? 'Each code needs at least 8 characters.' : c.volunteer === c.control ? 'The two codes must be different.' : c.volunteer === old.volunteer && c.control === old.control ? 'These are already the codes in use.' : '';
       if (wrong) { notes.codes = { ok: false, text: wrong }; return draw(); }
-      if (!confirm('Save the new codes? Everyone who used a code that changed is signed out and must type the new one.')) return;
+      if (!confirm('Save the new codes? Everyone who used a code that changed is signed out, must type the new one, and waits for approval again.')) return;
       return run('codes', 'codes', async () => { await s.setCodes(c); delete form.volunteer; delete form.control; }, 'Codes changed. Give the new ones to your team.');
     },
     remove(b) { const m = by('members', b); if (confirm(`Remove ${m.name}?`)) return run('remove', 'people', () => s.remove(m), `${m.name} is removed. Change the code too if they still know it.`); },
-    allow(b) { const m = by('members', b); return run('allow', 'people', () => s.allow(m), `${m.name} can enter the code again.`); },
+    allow(b) { const m = by('members', b); return run('allow', 'people', () => s.allow(m), `${m.name} can enter the code again, and then waits for approval.`); },
     add() {
       const name = form.newname?.trim(), mail = form.newmail?.trim(), id = needId ? form.newid?.trim() : '';
       if (!name || !/^\S+@\S+\.\S+$/.test(mail || '')) { notes.admins = { ok: false, text: 'Write a name and an email address.' }; return draw(); }

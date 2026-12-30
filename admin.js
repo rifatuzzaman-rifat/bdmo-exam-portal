@@ -2,6 +2,7 @@ import { createStore } from './sync.js';
 import { checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
+import { approvals } from './approve.js';
 import { checkIn } from './check-in.js';
 import { superDesk } from './super.js';
 import { roomSheets, summaryPages, checkPages, printPages } from './print.js';
@@ -10,6 +11,7 @@ const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
 const editor = roomEditor(dialog, store, { control: true });
 const drawJoin = joinCard($('#join'), store, 'control');
+const drawApprovals = approvals($('#approve'), store);
 const drawHelp = helpDesk($('#help'), store);
 // The volunteer's part, for people who do both jobs.
 const work = roomEditor($('#workroom'), store, { control: true });
@@ -208,14 +210,15 @@ const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
   drawStatus(store); drawJoin();
-  const named = !!store.who.name, boss = store.who.role === 'super';
+  const named = store.open, boss = store.who.role === 'super';
   if (!boss && tab === 'super') tab = 'live';
   $('#tabs [data-tab=super]').hidden = !boss;
   if (tab !== 'super' || !boss) desk.stop();
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   for (const k of ['live', 'work', 'check', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
-  if (!named) { $('#help').hidden = true; return; }
+  drawApprovals();
+  if (!named) { $('#help').hidden = true; desk.stop(); dialog.close(); $('dialog#ask').close(); store.work(null); return; }
   drawHelp();
   store.work(myRoom());
   ({ live: drawLive, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
@@ -261,7 +264,7 @@ const actions = {
 
 document.querySelector('main').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
-  if (!b || b.closest('#workroom, #askhelp, #super, #join')) return; // these handle their own buttons
+  if (!b || b.closest('#workroom, #askhelp, #super, #join, #approve')) return; // these handle their own buttons
   const d = b.dataset;
   if (d.tab) { tab = d.tab; results = []; planMessage = null; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }

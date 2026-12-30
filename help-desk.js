@@ -49,7 +49,7 @@ export function askHelp(el, dialog, store, currentRoom, { control = false } = {}
     if (d.cancel) store.cancelHelp(d.cancel);
   });
   return () => {
-    const usable = store.configured && store.who.role && store.status !== 'needcode' && store.helpState !== 'rules';
+    const usable = store.configured && store.open && store.helpState !== 'rules';
     el.hidden = !usable;
     if (!usable) return;
     const all = store.help, now = Date.now() + store.clockGap;
@@ -117,7 +117,7 @@ export function helpDesk(el, store) {
   const ago = (x) => { const n = Math.max(0, Math.floor((Date.now() + store.clockGap - x.made) / 60000)); return n < 1 ? 'just now' : `${n} min ago`; };
   const head = (x) => `<div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${esc(x.name)}, ${isActive(x) ? ago(x) : timeOf(x.made)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}`;
   function draw() {
-    if (!store.configured || store.helpState === 'off' || store.status === 'needcode') { el.hidden = true; return; }
+    if (!store.configured || store.helpState === 'off' || !store.open) { el.hidden = true; return; }
     el.hidden = false;
     if (store.helpState === 'rules') { paint(el, '<p class="banner warn">Help requests and "Who is working" are off. To turn them on, publish the new security rules in Firebase. They can take up to 10 minutes to arrive, and this page checks again every minute. Counts are not affected.</p>'); return; }
     const rank = { open: 0, seen: 1, coming: 2 };

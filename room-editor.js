@@ -1,4 +1,5 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
+import { shortId } from './approve.js';
 import { roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
@@ -164,7 +165,7 @@ export function roomPicker(el, store) {
 let buzzed = null;
 function messageBanner(store) {
   const m = store.message;
-  if (!m || !store.who.role || localStorage.getItem('bdmo.msgSeen') === m.id) return '';
+  if (!m || !store.open || localStorage.getItem('bdmo.msgSeen') === m.id) return '';
   if (buzzed !== m.id) { buzzed = m.id; navigator.vibrate?.([300, 120, 300]); }
   return `<div class="banner message" role="alert"><p><b>${esc(m.text)}</b></p><p><small>${esc(m.by)}, ${timeOf(m.at)}</small></p><button data-seen="${esc(m.id)}">OK, I have read it</button></div>`;
 }
@@ -179,7 +180,8 @@ export function drawStatus(store) {
   const rooms = `${n} ${n === 1 ? 'room' : 'rooms'} not sent`;
   const [cls, text] = {
     files: ['', 'Saved on this device'],
-    connecting: ['', 'Connecting…'],
+    connecting: navigator.onLine ? ['', n ? `Connecting, ${rooms}` : 'Connecting…'] : ['warn', n ? `Offline, ${rooms}` : 'Offline'],
+    waiting: ['warn', n ? `Waiting, ${rooms}` : 'Waiting for approval'],
     needcode: ['warn', n ? `Not connected, ${rooms}` : 'Not connected'],
     live: store.frozen ? ['warn', n ? `Counts locked, ${rooms}` : 'Counts locked'] : n ? ['warn', `Sending ${n === 1 ? '1 room' : `${n} rooms`}…`] : ['ok', 'Live, all sent'],
     offline: ['warn', n ? `Offline, ${rooms}` : 'Offline'],
@@ -190,7 +192,7 @@ export function drawStatus(store) {
   if (store.problem) a.push(`<p class="banner bad">${esc(store.problem)}</p>`);
   if (store.storageFailed) a.push('<p class="banner bad">This browser cannot save. Turn off private browsing or free some space, or your counts will be lost.</p>');
   if (!store.configured) a.push('<p class="banner">Live sync is not set up yet. Counts stay on this device. Share them as a file.</p>');
-  if (store.frozen) a.push(`<p class="banner warn"><b>Counts are locked by the superadmin.</b> You can read them but not change them.${n ? ' Counts that are not sent stay on this device, and send if the counts are reopened. Do not clear this browser.' : ''}</p>`);
+  if (store.frozen && store.open) a.push(`<p class="banner warn"><b>Counts are locked by the superadmin.</b> You can read them but not change them.${n ? ' Counts that are not sent stay on this device, and send if the counts are reopened. Do not clear this browser.' : ''}</p>`);
   a.push(messageBanner(store));
   // Drawn only when it changes, so that a tap on the message is never lost.
   if (a.join('') !== alerts) { alerts = a.join(''); $('#alerts').innerHTML = alerts; }
@@ -203,15 +205,19 @@ export function joinCard(el, store, role) {
   const label = role === 'control' ? 'Control room code' : 'Volunteer code';
   function draw() {
     const w = store.who, isSuper = w.role === 'super';
-    if (isSuper && store.status !== 'needcode') { asSuper = false; paint(el, `<p class="signed">Superadmin: <b>${esc(w.name)}</b> <button class="link" data-signout>Sign out</button></p>`); return; }
+    if (isSuper && store.open) { asSuper = false; paint(el, `<p class="signed">Superadmin: <b>${esc(w.name)}</b> <button class="link" data-signout>Sign out</button></p>`); return; }
     if (asSuper || (isSuper && !editing)) return drawSuper();
-    const needCode = store.status === 'needcode', needName = !w.name;
-    if (!editing && !needName && !needCode) {
+    const needCode = store.status === 'needcode';
+    if (!editing && store.open) {
       paint(el, `<p class="signed">Entering as <b>${esc(w.name)}</b> <button class="link" data-edit>Change</button>${superLink}</p>`);
       return;
     }
-    if (needCode && !editing && !needName && el.dataset.later) {
-      paint(el, `<p class="signed">Entering as <b>${esc(w.name)}</b>, not connected <button class="link" data-edit>Enter code</button>${superLink}</p>`);
+    if (store.configured && w.role && !needCode && !editing) {
+      const n = store.unsent().length;
+      paint(el, `<div class="card join" role="status"><h2>${store.status === 'waiting' ? 'Waiting for approval' : 'Checking your sign-in'}</h2>
+        ${store.status === 'waiting' ? `<p>Your code is right, <b>${esc(w.name)}</b>. ${role === 'control' ? 'Someone already in the control room, or a superadmin,' : 'The control room'} must let you in. Keep this page open. It opens by itself.</p><p class="quiet">Your number, if they ask</p><p class="mynumber">${esc(shortId(store.uid))}</p>` : '<p class="quiet">This needs internet. The page opens by itself when the answer arrives.</p>'}
+        ${n ? `<p class="banner warn">${n} ${n === 1 ? 'room is' : 'rooms are'} not sent. The counts are safe on this device and go after you are let in. Do not clear this browser.</p>` : ''}
+        <div class="row"><button class="link" data-edit>Change name or code</button>${superLink}</div></div>`);
       return;
     }
     const code = store.configured;
@@ -220,7 +226,7 @@ export function joinCard(el, store, role) {
       ${code ? `<label>${label}<input name="code" placeholder="From the academic team" maxlength="60" data-keep="code" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
       ${message ? `<p class="banner bad">${esc(message)}</p>` : ''}
       <button class="primary" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : code ? 'Connect' : 'Start'}</button>
-      ${code ? '<button type="button" class="link" data-later>Work offline for now</button>' : ''}${superLink}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
+      ${store.open ? '<button type="button" class="link" data-cancel>Cancel</button>' : ''}${superLink}${code ? '<p class="quiet">After the right code, wait until you are approved. Then the page also works without internet.</p>' : ''}${code && role !== 'control' ? '<p class="quiet">The control room can see your name and which room you have open.</p>' : ''}</form>`);
   }
   function drawSuper() {
     paint(el, `<form class="card join" data-superform><div><h2>Superadmin sign-in</h2><p class="quiet">Use your own email and password, not an access code.</p></div>
@@ -235,7 +241,7 @@ export function joinCard(el, store, role) {
     message = done = '';
     if (!password) { message = 'Enter your password.'; return draw(); }
     busy = true; f.password.blur(); draw();
-    try { await store.superadmin.signIn(email, password); asSuper = editing = false; delete el.dataset.later; } catch (x) { message = x.message + (x.id ? ` Your ID: ${x.id}` : ''); asSuper = true; }
+    try { await store.superadmin.signIn(email, password); asSuper = editing = false; } catch (x) { message = x.message + (x.id ? ` Your ID: ${x.id}` : ''); asSuper = true; }
     busy = false; draw();
   }
   el.addEventListener('submit', async (e) => {
@@ -245,11 +251,11 @@ export function joinCard(el, store, role) {
     if (!name) return;
     if (!store.configured) { store.setName(name); editing = false; return draw(); }
     if (!code) {
-      if (store.who.role && store.status !== 'needcode') { store.setName(name); editing = false; return draw(); }
-      message = 'Enter the access code, or choose to work offline.'; return draw();
+      if (store.open) { store.setName(name); editing = false; return draw(); }
+      message = 'Enter the access code.'; return draw();
     }
     busy = true; message = ''; draw();
-    try { await store.join(name, role, code); editing = false; delete el.dataset.later; document.activeElement?.blur(); } catch (x) { message = x.message; editing = true; }
+    try { await store.join(name, role, code); editing = false; document.activeElement?.blur(); } catch (x) { message = x.message; editing = true; }
     busy = false; draw();
   });
   el.addEventListener('click', async (e) => {
@@ -263,12 +269,8 @@ export function joinCard(el, store, role) {
       else try { await store.superadmin.forgot(email); done = 'If that address has an account, an email with a link is on its way. Look in the spam folder too.'; } catch (x) { message = x.message; }
       draw();
     }
-    if ('edit' in e.target.dataset) { editing = true; delete el.dataset.later; draw(); }
-    if ('later' in e.target.dataset) {
-      const name = $('[name=who]', el).value.trim();
-      if (!name) { message = 'Enter your name first, so the control room knows who counted.'; return draw(); }
-      store.setName(name); editing = false; message = ''; el.dataset.later = '1'; draw();
-    }
+    if ('edit' in e.target.dataset) { editing = true; draw(); }
+    if ('cancel' in d) { editing = false; message = ''; draw(); }
   });
   return draw;
 }

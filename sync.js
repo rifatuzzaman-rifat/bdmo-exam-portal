@@ -27,6 +27,10 @@ export function createStore({ page }) {
   // document, and then everything works with the two codes alone.
   let locks = cleanState(load(K.state, null)), locksOn = 'unknown', stopLocks = null, locksRetry = 0; // unknown, on or rules
   let stopMe = null, removed = false, serverSetup = null, planRefused = false;
+  // Nothing opens until the server has said once that this person is in. After that the page also works
+  // offline, until the server says otherwise.
+  let cleared = false, meRetry = 0, waiting = [], stopWaiting = null;
+  const out = () => status === 'needcode' || status === 'waiting';
   let desk = null, stopDesk = []; // what only the superadmin page reads
   const denied = (e) => /permission-denied|unauthenticated/.test(String(e?.code || ''));
   const isFrozen = (e) => !!e && locks.frozen === e;
@@ -35,6 +39,7 @@ export function createStore({ page }) {
   const notify = () => listeners.forEach((f) => f());
   const setStatus = (s, p = '') => {
     if (removed) { s = 'needcode'; p = 'The superadmin removed this device. Ask the superadmin to let you back in.'; }
+    if ((s === 'needcode' || s === 'waiting') && load(whoKey, {}).ok) { const { ok, ...w } = load(whoKey, {}); save(whoKey, w); }
     if (s !== status || p !== problem) { status = s; problem = p; notify(); }
   };
 
@@ -139,11 +144,11 @@ export function createStore({ page }) {
   // ----- live connection -----
   function onError(e) {
     const code = String(e?.code || '');
-    if (denied(e)) return setStatus('needcode', who().role === 'super' ? 'This account is not a superadmin any more, or the sign-in ended. Sign in again.' : who().role ? 'The access code was changed or is not right. Enter the current code.' : '');
+    if (denied(e)) return setStatus('needcode', who().role === 'super' ? 'This account is not a superadmin any more, or the sign-in ended. Sign in again.' : who().role ? 'You need to sign in again. Enter the current code.' : '');
     if (code.includes('resource-exhausted')) return setStatus('offline', 'The free daily limit was reached. Counts stay on this device. Use backup files.');
     setStatus('offline');
   }
-  const fresh = (snap) => { if (!snap.metadata.fromCache) setStatus('live'); else if (status === 'live') setStatus('offline'); };
+  const fresh = (snap) => { if (!snap.metadata.fromCache) letIn(); else if (status === 'live') setStatus('offline'); };
 
   async function connect() {
     if (!config) return;
@@ -161,9 +166,21 @@ export function createStore({ page }) {
       }
       await auth.authStateReady();
       if (!auth.currentUser || !who().role || auth.currentUser.isAnonymous === (who().role === 'super')) return setStatus('needcode');
-      uidNow = auth.currentUser.uid;
-      listen();
+      enter();
     } catch (e) { onError(e); }
+  }
+  function letIn() {
+    const first = !who().ok;
+    if (first) save(whoKey, { ...load(whoKey, {}), ok: true });
+    setStatus('live');
+    if (first) { notify(); beat(); sendHelp(); }
+  }
+  // Someone the server has let in before starts at once, also offline. Everyone else waits for the answer.
+  function enter() {
+    uidNow = auth.currentUser.uid;
+    cleared = who().role === 'super' || !!who().ok;
+    if (cleared) listen(); else setStatus('connecting');
+    listenMe();
   }
   const refLocks = () => fb.doc(db, 'portal', 'state');
   function takeLocks(x) {
@@ -211,21 +228,41 @@ export function createStore({ page }) {
   function listenMe() {
     stopMe?.(); stopMe = null;
     if (who().role === 'super') return;
-    stopMe = fb.onSnapshot(fb.doc(db, 'members', uidNow), (snap) => {
-      if (snap.metadata.hasPendingWrites) return; // our own try, not the answer yet
-      if (snap.data()?.role === 'removed') { removed = true; setStatus('needcode'); } else if (removed && !snap.metadata.fromCache) { removed = false; setStatus('needcode', 'You can come back in. Enter the code.'); }
-    }, () => { stopMe = null; });
+    const go = () => { if (cleared) return; cleared = true; if (status === 'waiting') { navigator.vibrate?.([200, 100, 200]); setStatus('connecting'); } listen(); };
+    stopMe = fb.onSnapshot(fb.doc(db, 'members', uidNow), { includeMetadataChanges: true }, (snap) => {
+      if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return; // not the server's answer
+      const me = snap.data();
+      if (me?.role === 'removed') { removed = true; stopData(); setStatus('needcode'); return; }
+      if (removed) { removed = false; setStatus('needcode', 'You can come back in. Enter the code.'); return; }
+      if (!me) { cleared = false; stopData(); return setStatus('needcode'); }
+      if (me.state === 'waiting' || me.state === 'declined') {
+        cleared = false; stopData();
+        setStatus(me.state === 'waiting' ? 'waiting' : 'needcode', me.state === 'waiting' ? '' : 'Your request was declined. Talk to the control room, then enter the code to ask again.');
+      } else go(); // approved, or rules from before approvals existed
+    }, (e) => { stopMe = null; meRetry = Date.now() + 60000; if (denied(e)) go(); });
+  }
+  function stopData() {
+    for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopWaiting]) f?.();
+    stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopWaiting = null;
+    helpDocs = []; people = []; waiting = []; locksOn = 'unknown';
   }
   function stopAll() {
-    for (const f of [stopSetup, stopCounts, stopPeople, stopHelp, stopLocks, stopMe]) f?.();
-    stopSetup = stopCounts = stopPeople = stopHelp = stopLocks = stopMe = null;
+    stopData();
+    stopMe?.(); stopMe = null;
     superWatch(false);
-    uidNow = null; helpDocs = []; people = []; locksOn = 'unknown';
+    uidNow = null; cleared = false;
+  }
+  function listenWaiting() {
+    if (page !== 'control') return;
+    stopWaiting?.();
+    stopWaiting = fb.onSnapshot(fb.query(fb.collection(db, 'members'), fb.where('state', '==', 'waiting')), (snap) => {
+      waiting = snap.docs.map((d) => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, name: String(x.name || ''), role: x.role, at: x.at?.toMillis?.() || 0 }; }).filter((m) => m.role !== 'removed').sort((x, y) => x.at - y.at);
+      notify();
+    }, () => { stopWaiting = null; waiting = []; });
   }
   function listen() {
     locksOn = 'unknown'; touched = null;
     listenLocks();
-    listenMe();
     stopSetup?.();
     stopSetup = fb.onSnapshot(fb.doc(db, 'portal', 'current'), { includeMetadataChanges: true }, (snap) => {
       fresh(snap);
@@ -240,6 +277,7 @@ export function createStore({ page }) {
     listenCounts();
     listenPeople();
     listenHelp();
+    listenWaiting();
     beat();
     pushSetup();
     pushSoon(0);
@@ -268,7 +306,7 @@ export function createStore({ page }) {
     });
   }
   async function sendHelp() {
-    if (helpBusy || !db || !uidNow || status === 'needcode' || helpState === 'rules' || !navigator.onLine) return;
+    if (helpBusy || !db || !uidNow || !who().ok || out() || helpState === 'rules' || !navigator.onLine) return;
     helpBusy = true;
     const e = eventId();
     try {
@@ -301,7 +339,7 @@ export function createStore({ page }) {
   // ----- who is working -----
   function beat() {
     clearTimeout(beatTimer);
-    if ((page === 'control' && !inRoom && !beatSent) || !db || !uidNow || !eventId() || status === 'needcode' || !navigator.onLine) return;
+    if ((page === 'control' && !inRoom && !beatSent) || !db || !uidNow || !who().ok || !eventId() || out() || !navigator.onLine) return;
     const now = Date.now(), last = beats.at(-1) || 0;
     const mine = { name: who().name || '', room: (page === 'control' ? inRoom : scope) || '', state: document.hidden || (page === 'control' && !inRoom) ? 'away' : 'here' };
     const key = JSON.stringify([eventId(), mine]);
@@ -359,7 +397,7 @@ export function createStore({ page }) {
 
   function pushSoon(ms = 1000) { clearTimeout(pushTimer); pushTimer = setTimeout(push, ms); }
   async function push() {
-    if (!db || !uidNow || status === 'needcode' || locksOn === 'unknown') return;
+    if (!db || !uidNow || !cleared || out() || locksOn === 'unknown') return;
     if (pushing) { again = true; return; }
     pushing = true;
     try {
@@ -398,11 +436,13 @@ export function createStore({ page }) {
 
   setInterval(() => {
     if (!config) return;
-    if (!fb || (!uidNow && status !== 'needcode')) return void connect();
+    if (!fb || (!uidNow && !out())) return void connect();
+    if (!stopMe && uidNow && who().role !== 'super' && navigator.onLine && Date.now() > meRetry) listenMe();
+    if (!cleared) return;
     beat();
     sendHelp();
-    if (status !== 'needcode' && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); }
-    if (status === 'needcode' || !navigator.onLine) return;
+    if (!out() && uidNow && navigator.onLine && !stopHelp && Date.now() > extrasRetry) { listenHelp(); if (!stopPeople) listenPeople(); if (!stopWaiting) listenWaiting(); }
+    if (out() || !navigator.onLine) return;
     if (!stopLocks && Date.now() > locksRetry) listenLocks();
     if (!stopSetup) listen();
     else if (scope && !stopCounts) listenCounts();
@@ -420,14 +460,14 @@ export function createStore({ page }) {
     } else if (ev.key?.startsWith(K.remote)) { delete remoteCache[ev.key.slice(K.remote.length)]; notify(); }
     else if (ev.key === K.setup) { const s = load(K.setup, null); if (s) { useSetup(cleanSetup(s)); notify(); } }
   });
-  addEventListener('beforeunload', (ev) => { if (config && status !== 'needcode' && !isFrozen(eventId()) && unsent().length) ev.preventDefault(); });
+  addEventListener('beforeunload', (ev) => { if (config && !out() && !isFrozen(eventId()) && unsent().length) ev.preventDefault(); });
 
   // ----- superadmin -----
   const superReady = () => {
     if (who().role !== 'super' || !uidNow) throw new Error('Sign in as superadmin first.');
     if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');
   };
-  const explain = (e) => (e?.code === undefined ? e : new Error(denied(e) ? 'Firebase refused this. Nothing was changed. Check that you are still a superadmin and that the newest rules are published.' : 'Could not reach Firebase. Check the internet and try again.'));
+  const explain = (e) => (e?.code === undefined ? e : new Error(denied(e) ? 'Firebase refused this. Nothing was changed. Check that you are still signed in and that the newest rules are published.' : 'Could not reach Firebase. Check the internet and try again.'));
   // Every superadmin action and its log entry are saved together, or not at all.
   async function act(kind, text, fn, more) {
     superReady();
@@ -472,7 +512,7 @@ export function createStore({ page }) {
       let mine;
       try { mine = await fb.getDoc(fb.doc(db, 'admins', id)); } catch (e) { return leave(denied(e) ? 'The new security rules are not published in Firebase yet.' : 'Could not connect. Check the internet and try again.'); }
       if (!mine.exists()) return leave('The password is right, but this account is not a superadmin yet.', { id });
-      removed = false;
+      removed = false; cleared = true;
       save(whoKey, { name: String(mine.data().name || who().name || 'Superadmin').slice(0, 60), role: 'super' });
       uidNow = id;
       setStatus('connecting');
@@ -583,6 +623,22 @@ export function createStore({ page }) {
 
   return {
     superadmin,
+    // May this page show anything? Without Firebase a name is enough, because then nothing is shared.
+    get open() { const w = who(); return config ? !!w.ok && !!w.name && !out() : !!w.name; },
+    get waiting() { return waiting; },
+    async approve(m, yes) {
+      if (!navigator.onLine) throw new Error('This needs internet. Nothing was changed.');
+      try {
+        await fb.runTransaction(db, async (t) => {
+          t.update(fb.doc(db, 'members', m.id), { state: yes ? 'approved' : 'declined', okBy: (who().name || 'Control room').slice(0, 60), okAt: fb.serverTimestamp() });
+          log(t, 'approve', `${m.name || 'Unknown'} ${yes ? 'approved' : 'declined'} (${m.role === 'control' ? 'control room' : 'volunteer'})`);
+        });
+      } catch (e) {
+        // Two people can press at the same moment, and then the second is refused.
+        if (denied(e) && !waiting.some((x) => x.id === m.id)) return;
+        throw explain(e);
+      }
+    },
     get frozen() { return isFrozen(eventId()); },
     get planLocked() { return !!who().role && !canPlan(); },
     get planRefused() { return planRefused; },
@@ -637,13 +693,20 @@ export function createStore({ page }) {
     },
     setName(name) { save(whoKey, { ...who(), name: name.trim().slice(0, 60) }); notify(); },
     async join(name, role, code) {
-      save(whoKey, { name: name.trim().slice(0, 60) });
-      if (!fb) await connect();
-      if (!fb) throw new Error('No internet. You can work offline and enter the code later.');
+      const before = load(whoKey, {}), mine = { name: name.trim().slice(0, 60) };
+      save(whoKey, { ...before, ...mine });
+      if (navigator.onLine && !fb) await connect();
+      if (!fb || !navigator.onLine) throw new Error('No internet. Signing in needs it.');
       try {
-        if (auth.currentUser && !auth.currentUser.isAnonymous) { stopAll(); await fb.signOut(auth); }
+        if (auth.currentUser && !auth.currentUser.isAnonymous) { stopAll(); save(whoKey, mine); await fb.signOut(auth); }
         if (!auth.currentUser) await fb.signInAnonymously(auth);
-        await fb.setDoc(fb.doc(db, 'members', auth.currentUser.uid), { name: who().name, role, code: code.trim(), at: fb.serverTimestamp() });
+        const ref = fb.doc(db, 'members', auth.currentUser.uid), old = await fb.getDoc(ref).then((x) => x.data(), () => null);
+        const me = { ...mine, role, code: code.trim(), at: fb.serverTimestamp() };
+        const same = old?.state === 'approved' && old.role === role && old.code === me.code;
+        try { await fb.setDoc(ref, { ...me, state: same ? 'approved' : 'waiting' }); } catch (e) {
+          if (!denied(e) || removed) throw e;
+          await fb.setDoc(ref, me); // rules from before approvals existed do not know "state"
+        }
       } catch (e) {
         const c = String(e?.code || '');
         if (c.includes('permission-denied') && removed) throw new Error('The superadmin removed this device. Ask the superadmin to let you back in.');
@@ -652,11 +715,11 @@ export function createStore({ page }) {
         throw new Error('Could not connect. Check the internet and try again.');
       }
       removed = false;
-      save(whoKey, { ...who(), role });
-      uidNow = auth.currentUser.uid;
+      stopAll();
+      save(whoKey, { ...mine, role });
       setStatus('connecting');
       beatOffUntil = 0;
-      listen();
+      enter();
     },
     watch(roomId) { if (scope !== roomId) { scope = roomId; listenCounts(); beat(); } },
     work(roomId) { if (inRoom !== roomId) { inRoom = roomId; beat(); } },

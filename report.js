@@ -15,7 +15,7 @@ editor.onClose = () => { location.hash = ''; };
 
 function drawFiles() {
   const el = $('#files');
-  el.hidden = !store.who.name;
+  el.hidden = !store.open;
   if (el.hidden) return;
   paint(el, `<div class="card"><h2>${editor.id ? 'Finish this room' : 'Backup'}</h2>
     <div class="row">${editor.id ? '<button data-do="print">Print or save PDF</button>' : ''}
@@ -28,7 +28,7 @@ function drawFiles() {
 function route() {
   let id = '';
   try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* bad link */ }
-  const ok = id && store.who.name && allRooms(store.setup, store.counts).some((r) => r.id === id);
+  const ok = id && store.open && allRooms(store.setup, store.counts).some((r) => r.id === id);
   editor.open(ok ? id : null);
   store.watch(ok ? id : null);
 }
@@ -36,7 +36,8 @@ const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
   drawStatus(store); drawJoin(); drawHelp(); route();
-  $('#rooms').hidden = !store.who.name || !!editor.id;
+  if (!store.open) $('dialog#ask').close();
+  $('#rooms').hidden = !store.open || !!editor.id;
   if (!$('#rooms').hidden) drawRooms();
   drawFiles();
 });
