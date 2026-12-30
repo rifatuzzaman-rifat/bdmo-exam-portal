@@ -26,7 +26,7 @@ export function assignDesk(el, store) {
         const h = store.holder(r.id), gone = h && !people.some((p) => p.id === h.uid);
         return `<li class="${h ? '' : 'none'}"><label><span><b>${esc(r.name)}</b> <small>${esc(r.where)}</small></span><select data-assign="${esc(r.id)}" aria-label="Volunteer for room ${esc(r.name)}" ${off}>
           <option value="">Nobody</option>${gone ? `<option value="${esc(h.uid)}" selected>${esc(h.name)} (not signed in)</option>` : ''}
-          ${people.map((p) => { const n = of(p.id).length; return `<option value="${esc(p.id)}" ${h?.uid === p.id ? 'selected' : ''}>${esc(nameOf(p, people))}${n ? `, ${n} ${n === 1 ? 'room' : 'rooms'}` : ''}</option>`; }).join('')}</select></label>
+          ${people.map((p) => { const n = of(p.id).length; return `<option value="${esc(p.id)}" ${h?.uid === p.id ? 'selected' : ''}>${esc(nameOf(p, people))}${n && h?.uid !== p.id ? `, ${n} ${n === 1 ? 'room' : 'rooms'}` : ''}</option>`; }).join('')}</select></label>
           ${h ? `<small>By ${esc(h.by || 'Control room')}, ${stamp(h.at).slice(5)}</small>` : ''}</li>`;
       }).join('') || '<li>No room matches.</li>'}</ul></div>
       <div class="card"><div class="cardhead"><h2>Volunteers</h2>${free.length ? `<span class="pill warn">${free.length} without a room</span>` : ''}</div>
@@ -62,8 +62,9 @@ let buzzed = '';
 export function roomNews(store) {
   if (!store.open || !store.limited) return '';
   const { added, removed } = store.roomNews, names = (ids) => ids.map((id) => esc(store.setup.rooms.find((r) => r.id === id)?.name || id)).join(', ');
-  const key = JSON.stringify([added, removed]), stuck = store.blocked();
+  const key = JSON.stringify([added, removed]), stuck = store.blocked(), lost = store.lostRooms;
   if (key !== buzzed) { buzzed = key; if (added.length + removed.length && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([300, 120, 300]); }
   return `${added.length + removed.length ? `<div class="banner message" role="alert">${added.length ? `<p><b>Assigned to you: ${added.length === 1 ? 'Room' : 'Rooms'} ${names(added)}</b></p>` : ''}${removed.length ? `<p><b>Not yours any more: ${removed.length === 1 ? 'Room' : 'Rooms'} ${names(removed)}</b></p>` : ''}<button data-roomsok>OK, I have read it</button></div>` : ''}
+    ${lost.length ? `<p class="banner bad"><b>Assigned to you, but not in the seat plan on this phone: ${names(lost)}.</b> Reload this page with internet. If it stays, tell the control room.</p>` : ''}
     ${stuck.length ? `<p class="banner warn"><b>Not sent: ${stuck.length === 1 ? 'Room' : 'Rooms'} ${names(stuck)}.</b> The counts are safe on this phone, but the room is not assigned to you now. Tell the control room. They can assign it to you again, or open the file you send them.</p>` : ''}`;
 }

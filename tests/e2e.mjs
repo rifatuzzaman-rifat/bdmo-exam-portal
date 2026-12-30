@@ -349,6 +349,12 @@ try {
   await c.page.click('[data-tab=work]'); await c.page.click('#workrooms .roombtn:has-text("S 203")'); await field(c.page, 'Junior Present').fill('23'); await c.page.keyboard.press('Enter'); await y2.page.waitForFunction(() => document.querySelector('[aria-label="Junior Present"]')?.value === '23'); await c.page.click('#workroom [data-close]');
   await c.page.click('[data-tab=assign]'); await c.page.click('[data-unassign="s-203"]'); await has(y2.page, '#alerts', 'Not yours any more: Room S 203'); await held(c.page, 's-203', 'Nobody');
   await c.page.setViewportSize({ width: 390, height: 844 }); assert.ok(await wide(c.page) <= 0, 'assignments scroll sideways'); await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('assign-phone'); await c.page.setViewportSize({ width: 1280, height: 900 });
+  // A plan change left unsent on the control room page of the same phone must not hide an assigned room
+  await y1.page.click('#room [data-close]'); await y1.page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('bdmo.setup') || localStorage.getItem('bdmo.setup.volunteer')); s.rooms = s.rooms.filter((r) => r.id !== 's-302'); s.event.id = 'left-behind';
+    localStorage.setItem('bdmo.setup', JSON.stringify(s)); localStorage.setItem('bdmo.setupUnsent', '{"base":1}'); localStorage.removeItem('bdmo.setup.volunteer');
+  });
+  await y1.page.reload(); await has(y1.page, '#status', 'Live'); await has(y1.page, '#rooms .roombtn:not(.view)', 'S 302'); assert.equal(await y1.page.locator('#alerts .bad').count(), 0);
   // Before the newest rules are published every volunteer can still change every room, and the page says how to turn it on
   await setRules(readFileSync('tests/firestore-before-assignment.rules', 'utf8')); await y2.page.reload(); await field(y2.page, 'Junior Present').fill('24'); await y2.page.keyboard.press('Enter'); await has(y2.page, '#status', 'all sent');
   await c.page.reload(); await c.page.click('[data-tab=assign]'); await has(c.page, '#assign .banner', 'publish the newest security rules'); await setRules(rules);
