@@ -65,16 +65,16 @@ try {
   await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); await has(s.page, '.credit', 'BdMO Academic Team'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 800 }); await s.shot('home-wide'); await s.page.setViewportSize({ width: 390, height: 844 }); }
   await s.page.click('#lang');
-  for (const f of ['help.html', 'report.html', 'admin.html', 'seat.html']) {
+  for (const f of ['report.html', 'admin.html', 'seat.html']) {
     await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`);
     if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
   }
   await s.page.locator('#event b').waitFor();
-  await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'ক্যাটাগরি বেছে');
-  await s.page.click('.cat:has-text("প্রাইমারি")'); await has(s.page, '.roomno', 'S 401');
+  await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'তোমার ক্যাটাগরি কোনটি');
+  await s.page.click('#result [data-switch=P]'); await has(s.page, '.roomno', 'S 401');
   await s.shot('student-bn', { fullPage: true });
   await s.page.fill('#roll', '540000'); await s.page.click('.big');
-  await s.page.click('[data-switch=J]'); await has(s.page, '.roomno', 'S 302');
+  await s.page.click('#result [data-switch=J]'); await has(s.page, '.roomno', 'S 302');
   await s.page.click('#lang'); await has(s.page, '.who', 'Junior'); await has(s.page, '.ticket', '2:00 PM – 3:00 PM'); await s.shot('student-en', { fullPage: true });
   await s.page.fill('#roll', '999999'); await s.page.click('.big'); await has(s.page, '#result', 'help desk');
   assert.ok(await wide(s.page) <= 0, 'student page scrolls sideways');
@@ -99,22 +99,16 @@ try {
   }
   step('loader on a slow line, one movement for one answer, none with reduced motion');
 
-  // Seat helper, with the clock set to exam day
-  const h = await device('helper', { live: false });
-  await h.page.clock.install({ time: new Date('2027-01-02T04:55:00Z') }); // 10:55 in Dhaka
-  await h.page.goto(`${base}/help.html`); await has(h.page, '[aria-pressed=true]', 'প্রাইমারি'); await has(h.page, '.clock', '৫৫ মিনিট আগে');
-  await h.page.fill('#roll', '৪৩০৬০০'); await has(h.page, '#result', 'একাধিক রুমে');
-  assert.deepEqual(await h.page.locator('#result .seats').first().locator('.roomno').allInnerTexts(), ['রুম\nS 401', 'রুম\nS 404']); await h.shot('helper-two', { fullPage: true });
-  await h.page.click('[data-pick="1"]'); await has(h.page, '#now', 'নিজে বেছেছ'); await h.page.click('[data-pick=auto]');
-  await h.page.click('[data-pick=all]'); await h.page.clock.runFor(6 * 60000);
-  await has(h.page, '[aria-pressed=true]', 'জুনিয়র'); await has(h.page, '#now', 'শেষ পর্ব');
-  await h.page.click('#lang'); await h.page.click('#next'); await h.page.keyboard.type('4306'); assert.equal(await h.page.locator('#result').innerText(), '', 'half a roll shows nothing');
-  await h.page.keyboard.type('00'); await has(h.page, '.seat', 'Junior'); await h.shot('helper-en', { fullPage: true });
-  await h.page.fill('#roll', '999999'); await has(h.page, '#result', 'help desk');
-  assert.ok(await wide(h.page) <= 0, 'helper scrolls sideways');
-  await has(h.page, '#offline', 'without internet'); await h.ctx.setOffline(true); await h.page.reload(); await h.page.fill('#roll', '114462'); await has(h.page, '#result', 'S 203');
-  await h.page.goto(`${base}/help.html?at=09:30`); await has(h.page, '.clock', 'Starts in 30 min'); assert.ok(await h.page.locator('.brand img').evaluate((i) => i.decode().then(() => i.naturalWidth > 0, () => false)), 'logo shows offline'); await has(h.page, '[aria-pressed=true]', 'Primary');
-  step('seat helper follows the clock, shows both rooms when unsure, works offline');
+  // The old address of the seat helper, also on a phone that is offline
+  const h = await device('old-link', { live: false });
+  await h.page.goto(`${base}/help.html`); await h.page.waitForURL('**/seat.html'); await has(h.page, '#offline', 'ইন্টারনেট');
+  await h.ctx.setOffline(true); await h.page.goto(`${base}/help.html`); await h.page.waitForURL('**/seat.html');
+  // One number after another: a tap marks the old one, and the category of the last student is not kept
+  await h.page.fill('#roll', 'P-114462'); await h.page.click('.big'); await has(h.page, '.roomno', 'S 401');
+  await h.page.click('#roll'); await h.page.keyboard.type('430600'); assert.equal(await h.page.inputValue('#roll'), '430600'); assert.equal(await h.page.locator('#cats :checked').count(), 0);
+  await h.page.click('.big'); await has(h.page, '#result', 'কোনটি'); await h.shot('which-category'); await h.page.click('#result [data-switch=S]'); await has(h.page, '.roomno', 'S 404');
+  assert.ok(await h.page.locator('.brand img').evaluate((i) => i.decode().then(() => i.naturalWidth > 0, () => false)), 'logo shows offline');
+  step('the old seat helper link opens the student page, one student after another');
 
   // Live sync
   const c = await device('control', { width: 1280, height: 900 }), a = await device('rahim'), b = await device('karim');
@@ -305,7 +299,7 @@ try {
   await m.page.goto(`${base}/report.html`); await joinAs(m.page, 'Tania', 'ctl-code-2027'); await has(m.page, '#join', 'only on the control room page');
   await m.page.goto(`${base}/admin.html`); await joinAs(m.page, 'Tania', 'ctl-code-2027'); await has(m.page, '#status', 'Live');
   assert.equal(await c.page.locator('.team li', { hasText: 'Tania' }).count(), 0, 'not listed before opening a room');
-  await m.page.click('[data-tab=work]'); assert.equal(await m.page.locator('#workseat a').getAttribute('href'), 'help.html'); await m.page.fill('[data-search]', '305'); await m.shot('both-rooms');
+  await m.page.click('[data-tab=work]'); assert.equal(await m.page.locator('#workseat a').getAttribute('href'), 'seat.html'); await m.page.fill('[data-search]', '305'); await m.shot('both-rooms');
   await m.page.click('.roombtn:has-text("S 305")'); await field(m.page, 'Junior Sent').fill('41'); await m.page.getByLabel('Junior Returned plus one').click();
   await has(m.page, '#workroom .roomhead', 'Sent'); await has(c.page, '.rooms', 'Tania'); await has(c.page, '.team li.on', 'Room S 305');
   await m.page.evaluate(() => scrollTo(0, 0)); await m.shot('both-room');
@@ -442,25 +436,34 @@ try {
   const seen = await (await fetch('http://127.0.0.1:9000/plan.json?ns=demo-bdmo')).json(); assert.deepEqual(Object.keys(JSON.parse(seen.json)).sort(), ['event', 'rooms', 'times'], 'only the plan is public');
   await p.page.reload(); await has(p.page, '.roomno', 'S 999');
   // From now on saving is enough: a new exam time reaches pages that are already open
-  const hp = await p.ctx.newPage(); hp.setDefaultTimeout(15000); await hp.goto(`${base}/help.html`); await has(hp, '.turns', '১০:০০');
   await w.page.click('[data-tab=plan]'); for (const [c, t] of [['Primary', '08:15'], ['Junior', '12:30']]) await field(w.page, `${c} start`).fill(t); await w.page.click('[data-do=saveplan]'); await has(w.page, '#plan .good', 'Students see it too');
-  const wake = (q) => q.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))); await wake(p.page); await wake(hp);
-  await has(p.page, '.ticket', '৮:১৫'); await has(hp, '.turns', '৮:১৫'); await has(hp, '.turns', '১২:৩০'); await hp.close(); await w.page.click('[data-tab=super]');
+  const wake = (q) => q.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))); await wake(p.page);
+  await has(p.page, '.ticket', '৮:১৫'); await w.page.click('[data-tab=super]');
   await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
   await w.page.setViewportSize({ width: 900, height: 900 }); await w.page.evaluate(() => { document.querySelector('[data-rules]').open = true; });
   assert.ok(await w.page.evaluate(() => { const r = document.querySelector('#super pre'), c = r.closest('.card'); return r.getBoundingClientRect().right <= c.getBoundingClientRect().right; }), 'the rules text stays inside its card'); await w.shot('super-900');
   await w.page.evaluate(() => { document.querySelector('[data-rules]').open = false; }); await w.page.setViewportSize({ width: 1280, height: 900 }); await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
   step('one button publishes to students, later saves reach open pages, and it works offline after');
 
-  // Student information: one student at a time for the right username and category, never the list. All names are invented.
-  const q = await device('student-info'), find = async (cat, roll) => { await q.page.goto(`${base}/seat.html`); await q.page.click(`.cat:has-text("${cat}")`); await q.page.fill('#roll', roll); await q.page.click('.big'); await q.page.locator('.ticket').waitFor(); };
+  // Student information: one student at a time for the right username, never the list. All names are invented.
+  const q = await device('student-info'), find = async (cat, roll) => { await q.page.goto(`${base}/seat.html`); await q.page.fill('#roll', roll); await q.page.click(`.cat:has-text("${cat}")`); await q.page.click('.big'); await q.page.locator('.ticket').waitFor(); };
   await find('প্রাইমারি', '114462'); await q.page.waitForTimeout(600); assert.equal(await q.page.locator('.ticket .own, .ticket .nomatch').count(), 0, 'nothing is said before a list is online');
   await w.page.setInputFiles('[data-studentfile]', 'tests/students-test.xlsx'); await note('The file is read'); const card = w.page.locator('[data-students]');
   for (const x of ['3 students', '1 lines could not be read', '1 usernames were there twice', '2 of 3 districts', '2 students chosen', 'Everyone chosen has a room']) assert.ok((await card.innerText()).includes(x), x);
   await su('sendstudents'); await note('2 students are online'); await w.shot('students');
   await find('প্রাইমারি', '114462'); await has(q.page, '.own .name', 'Test Student Ayon & Co'); await has(q.page, '.own', 'শ্রেণি ৪'); await has(q.page, '.roomno', 'S 999'); await q.shot('student-info');
   await find('জুনিয়র', '102667'); await has(q.page, '.own .name', 'Test <b>Bold</b>'); await has(q.page, '.own', 'Narsingdi'); assert.doesNotMatch(await q.page.evaluate(() => JSON.stringify(localStorage)), /Bold|Narsingdi/, 'nothing about a student is kept on the phone');
-  await find('প্রাইমারি', '539856'); await has(q.page, '.ticket .nomatch', 'মেলেনি'); assert.equal(await q.page.locator('.own').count(), 0, 'a district that was not chosen is not online');
+  await find('প্রাইমারি', '539856'); await has(q.page, '.ticket .nomatch', 'তালিকায়'); assert.equal(await q.page.locator('.own').count(), 0, 'a district that was not chosen is not online');
+  // The username alone finds the category, and a wrong choice is put right
+  const type = async (roll, cat) => { await q.page.fill('#roll', roll); if (cat) await q.page.click(`.cat:has-text("${cat}")`); await q.page.click('.big'); };
+  await q.page.evaluate(() => localStorage.clear()); await q.page.goto(`${base}/seat.html`);
+  await type('102667'); await has(q.page, '.own .name', 'Test <b>Bold</b>'); await has(q.page, '.ticket .who', 'জুনিয়র'); assert.equal(await q.page.locator('#cats :checked').inputValue(), 'J'); assert.equal(await q.page.locator('.moved').count(), 0); await q.shot('username-only', { fullPage: true });
+  await type('114462', 'জুনিয়র'); await has(q.page, '.moved', 'প্রাইমারি'); await has(q.page, '.own .name', 'Ayon'); await has(q.page, '.roomno', 'S 999'); assert.equal(await q.page.locator('#cats :checked').inputValue(), 'P'); await q.shot('switched', { fullPage: true });
+  await type('539856'); await has(q.page, '#result', 'কোনটি'); assert.equal(await q.page.locator('.ticket').count(), 0, 'a room is never guessed'); await q.page.click('#result [data-switch=P]'); await has(q.page, '.nomatch', 'তালিকায়');
+  // No room is shown while the answer is on its way, and an answer that never comes ends in the question
+  let free; const later = new Promise((ok) => { free = ok; }); await q.page.route('**/students/**', async (r) => { await later; r.continue().catch(() => {}); });
+  await type('102667'); await has(q.page, '#result .wait', 'খোঁজা'); await has(q.page, '#result', 'কোনটি'); free(); await has(q.page, '.own .name', 'Bold'); await q.page.unroute('**/students/**');
+  await find('প্রাইমারি', '114462'); // for the offline check below
   const raw = (path, o) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo${o?.q || ''}`, o).then((r) => r.status);
   for (const path of ['students', '', 'publishers']) assert.equal(await raw(path), 401, `${path || 'everything'} cannot be read`);
   assert.equal(await raw('students', { q: '&shallow=true' }), 401); assert.equal(await raw('students', { q: '&orderBy="$key"&limitToFirst=5' }), 401); assert.equal(await raw('students/P-114462'), 200);

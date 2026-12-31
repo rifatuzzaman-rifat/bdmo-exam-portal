@@ -37,12 +37,15 @@ async function published() {
   return out;
 }
 
-// One student's name, class and district, for the right username and category together. Gives the record,
-// null when the uploaded list has no such student, or undefined when that cannot be known.
-export async function getStudent(cat, roll) {
+// Which of these categories a username belongs to, with the student's name, class and district. Gives
+// { cat, who }, null when the uploaded list has no such student, or undefined when that cannot be known.
+export async function findStudent(roll, cats) {
   const ask = async (path) => { const res = await fetch(liveUrl(path), { cache: 'no-store' }); if (!res.ok) throw new Error(res.status); return res.json(); };
-  if (!base) return undefined;
-  try { return (await ask(`students/${cat}-${roll}`)) || ((await ask('studentsInfo')) ? null : undefined); } catch { return undefined; }
+  if (!base || navigator.onLine === false) return undefined;
+  const all = await Promise.all(cats.map((cat) => ask(`students/${cat}-${roll}`).then((who) => ({ cat, who }), () => null))), hit = all.find((x) => x?.who);
+  if (hit) return hit;
+  if (all.includes(null)) return undefined;
+  try { return (await ask('studentsInfo')) ? null : undefined; } catch { return undefined; }
 }
 export const studentsInfo = async () => { const res = await fetch(liveUrl('studentsInfo'), { cache: 'no-store' }); if (!res.ok) throw new Error(res.status); return res.json(); };
 

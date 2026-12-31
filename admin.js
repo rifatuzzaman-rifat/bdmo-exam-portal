@@ -138,7 +138,7 @@ function drawPlan() {
     <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
       <input type="time" aria-label="${CAT_NAME[c]} start" data-path="times.${c}.start" data-keep="times.${c}.start" value="${draft.times[c]?.start || ''}">
       <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div>
-      <p class="quiet">The seat helper moves to the next categories when an exam ends, so fill in the end times too.</p></div>
+      <p class="quiet">Volunteers are reminded to bring the answer scripts when an exam ends, so fill in the end times too.</p></div>
     <div class="card"><h2>Rooms and rolls</h2>
       <p class="quiet">Write rolls like 114462-539856, or list them one by one with commas. Seats is the number of students, because a range does not tell us that. Leave both empty if the category is not in that room. A locked box already has counts.</p>
       <div class="row"><label class="button">Open a seat plan (CSV or JSON)<input type="file" accept=".csv,.txt,.json,text/csv,application/json" data-csv hidden></label><button data-do="csvsample">Save an example CSV</button></div>
