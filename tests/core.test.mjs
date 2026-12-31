@@ -205,4 +205,5 @@ test('script checking: stacks, corrected marks, arrows and winners', () => {
   assert.deepEqual(C.allRooms(setup, counts).map((r) => r.id), ['a', 'b']); assert.equal(C.summarize(setup, counts).conflicts, 0);
   const said = C.countChanges(null, counts['J~marks'], 'Me').join('\n') + C.countChanges(null, counts['J~prizes'], 'Me').join('\n');
   assert.match(said, /Junior mark 4↑↑ after the rough check: blank → 1/); assert.match(said, /Junior Cutmark: blank → 4/); assert.match(said, /winner: blank → 1st Runner-up, 1002, 6/); assert.doesNotMatch(said, /undefined/);
+  put('J~prizes', 'J.wx1', null); put('J~prizes', 'J.wx3', null); put('J~prizes', 'J.wx4', null); put('J~marks', 'J.cut', null); for (const k of Object.keys(counts['J~marks'].f).filter((x) => x.startsWith('J.c'))) put('J~marks', k, null); assert.deepEqual(C.results(setup, counts).left, ['Junior: cutmark not set']); put('J~marks', 'J.a0', null); assert.deepEqual(C.results(setup, counts).left.slice(0, 1), ['Junior: first check not finished']);
 });

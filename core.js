@@ -594,7 +594,7 @@ export function markProblems(m) {
 export function results(setup, counts) {
   const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used)
     .map((m) => ({ ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, problems: markProblems(m) }));
-  const left = cats.flatMap((m) => [...(m.waiting ? [`${m.name}: ${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.finalTotal === null ? [`${m.name}: ${TODO[m.state] || TODO.rough}`] : m.winners.length ? [] : [`${m.name}: no winners entered`]), ...m.problems.map((x) => `${m.name}: ${x}`)]);
+  const left = cats.flatMap((m) => [...(m.waiting ? [`${m.name}: ${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.finalTotal === null ? [`${m.name}: ${m.state === 'first' && m.firstTotal !== null ? 'cutmark not set' : TODO[m.state] || TODO.rough}`] : m.winners.length ? [] : [`${m.name}: no winners entered`]), ...m.problems.map((x) => `${m.name}: ${x}`)]);
   return { cats, left: cats.length ? left : ['no scripts yet'] };
 }
 export const prizeList = (m) => Object.entries(PLACES).map(([place, name]) => ({ place, name, list: m.winners.filter((w) => w.place === place) }));
