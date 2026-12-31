@@ -111,6 +111,10 @@ await test('a number being typed is saved when the person goes back to the rooms
 await test('a number typed in the control room window is saved when Escape closes it', async (who) => {
   const { page, stored } = await who('control'); await page.click('#live .rooms [data-open="s-207"]'); await field(page, 'Junior Present').click(); await page.keyboard.type('29'); await page.keyboard.press('Escape'); await stored('s-207', '"v":29');
 });
+await test('a number typed in the control room is saved once when the person goes back, not also to a room that does not exist', async (who) => {
+  const { page, open, stored } = await who('control'); await page.click('[data-tab=work]'); await open('s-207'); await field(page, 'Junior Present').click(); await page.keyboard.type('31'); await page.goBack(); await stored('s-207', '"v":31'); await pause(600);
+  assert.deepEqual(await page.evaluate((e) => Object.keys(JSON.parse(localStorage.getItem(`bdmo.counts.${e}`))).filter((id) => !/^s-|~/.test(id)), event), []); await page.click('[data-tab=live]'); assert.doesNotMatch(await page.locator('#live .rooms').innerText(), /null/);
+});
 await test('answer scripts being typed are saved when another tab is opened', async (who) => {
   const { page, stored } = await who('control'); await page.click('[data-tab=check]'); await page.locator('[data-ci-start]').last().click(); await page.click('[data-ci-room="s-210"]'); await field(page, 'Junior Answer scripts').click(); await page.keyboard.type('26');
   await count('s-210', 'J.present', 26); await pause(1500); await page.click('[data-tab=live]'); await stored('s-210~in', '"v":26');
@@ -167,6 +171,16 @@ await test('the exam filter also works in Assign rooms, Room report and the prin
   await page.click('[data-tab=files]'); const print = async (what, exam) => { await page.click(`[data-print-exam="${exam}"]`); await page.evaluate(() => { window.printed = ''; }); await page.click(`[data-do=${what}]`); await page.waitForFunction(() => window.printed); return page.evaluate(() => window.printed); };
   for (const what of ['p-sum', 'p-check', 'p-all', 'p-blank']) { const am = await print(what, '10:00'); assert.match(am, /Only the 10:00 AM exam: Primary, Secondary/, what); assert.ok(am.includes('S 402') && !am.includes('S 303'), what); const day = await print(what, 'all'); assert.ok(!/Only the/.test(day) && day.includes('S 303'), what); }
   await page.setViewportSize({ width: 390, height: 844 }); for (const t of ['assign', 'work', 'check', 'files']) { await page.click(`[data-tab=${t}]`); await pause(400); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, `${t} scrolls sideways`); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/f-${t}.png` }); }
+});
+// Last, because it changes the plan for everybody.
+await test('the real seat plan, where one room has all four categories, fits a phone and is named once', async (who) => {
+  const real = JSON.parse(readFileSync('data.json')), room = real.rooms.find((r) => Object.keys(r.cats).length === 4);
+  const reg = (v) => ({ h: [{ id: `y${v}`, v, by: 'T', at: Date.now() }], s: [] }), save = (id, f) => put(`events/${event}/counts/${id}`, { json: JSON.stringify({ f: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, reg(v)])), n: {} }), by: 'T', at: serverTimestamp() });
+  await put('portal/current', { json: JSON.stringify({ ...real, event: { ...real.event, id: event }, rev: 900, by: 'T', at: Date.now() }), rev: 900, at: serverTimestamp() });
+  await save(room.id, { 'P.present': 30, 'J.present': 31 }); await save(`${room.id}~in`, { 'P.scripts': 29, 'J.scripts': 30 });
+  const v = await who('volunteer', [room.id]), c = await who('control');
+  for (const w of [320, 360, 390, 412]) { await v.page.setViewportSize({ width: w, height: 800 }); assert.equal(await v.page.evaluate(() => [...document.querySelectorAll('.roombtn .marks span')].filter((x) => x.getBoundingClientRect().right > x.closest('.roombtn').getBoundingClientRect().right - 8).length), 0, `width ${w}`); }
+  await has(c.page, '#live .banner.bad', `${room.name} (10:00 AM and 2:00 PM)`);
 });
 await browser.close(); await env.cleanup(); server.close();
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');

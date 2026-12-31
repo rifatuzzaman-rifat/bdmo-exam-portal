@@ -1,5 +1,5 @@
 // The superadmin's tab: locks, message, publishing, codes, people, backups and the activity log.
-import { esc, stamp, newCode, publishRules, publicPlan } from './core.js';
+import { esc, stamp, newCode, publishRules, publicPlan, readBundle } from './core.js';
 import { paint, saveBackup } from './room-editor.js';
 
 const KIND = { assign: 'Room assignments', approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
@@ -135,7 +135,11 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     if (!('restore' in e.target.dataset) || !e.target.files[0]) return;
     const file = e.target.files[0], text = await file.text();
     e.target.value = '';
-    if (!confirm(`Put everything back to ${file.name}? A backup of the present counts is saved first.`)) return;
+    // An old backup also brings back its old seat plan, and people must know that before they press OK.
+    let old = null;
+    try { old = readBundle(text).setup; } catch { /* restore says what is wrong with the file */ }
+    const other = old && JSON.stringify(publicPlan(old).rooms) !== JSON.stringify(publicPlan(store.setup).rooms);
+    if (!confirm(`Put everything back to ${file.name}? A backup of the present counts is saved first.${other ? `\n\nWARNING: this file has a different seat plan (${old.rooms.length} rooms, now ${store.setup.rooms.length}). The present seat plan will be replaced, for students too.` : ''}`)) return;
     saveBackup(store);
     run('restore', 'restore', async () => { const r = await s.restore(text); if (r.plan) await updateStudents(); return r; }, (r) => `Done. ${r.changed} ${r.changed === 1 ? 'number' : 'numbers'} changed${r.plan ? ', and the rooms and times are put back' : ''}.`);
   });

@@ -65,7 +65,7 @@ export function paint(el, html, force = false) {
 export const freeze = (el, on, what) => el.querySelectorAll(what).forEach((x) => { x.disabled = on; });
 
 export function roomEditor(el, store, { control = false } = {}) {
-  let id = null, focusSeen = null, noteDraft = '';
+  let id = null, shownId = null, focusSeen = null, noteDraft = '';
   // A note that is typed but not added yet survives closing the page.
   const draftKey = () => `bdmo.note.${id}`;
   const keepDraft = () => { try { if (noteDraft) localStorage.setItem(draftKey(), noteDraft); else localStorage.removeItem(draftKey()); } catch { /* storage full or blocked */ } };
@@ -91,7 +91,7 @@ export function roomEditor(el, store, { control = false } = {}) {
   }
 
   function draw(force = false) {
-    if (!id) { paint(el, '', true); return; }
+    if (!id) { paint(el, '', true); shownId = null; return; }
     const plan = store.setup.rooms.find((r) => r.id === id) || { id, name: id, where: 'Not in the seat plan', cats: {} };
     const room = store.room(id), cats = roomCats(plan, room), notes = notesOf(room);
     const mine = store.canEdit(id), holder = store.holder(id);
@@ -114,6 +114,7 @@ export function roomEditor(el, store, { control = false } = {}) {
         <textarea rows="2" maxlength="500" data-note data-keep="note" placeholder="Example: 1 torn paper replaced. Do not write student names.">${esc(noteDraft)}</textarea>
         <button data-addnote>Add note</button></div>`, force);
     freeze(el, store.frozen || !mine, '[data-num], [data-key], [data-pick], [data-note], [data-addnote]');
+    shownId = id;
   }
 
   const parse = (s) => {
@@ -124,7 +125,9 @@ export function roomEditor(el, store, { control = false } = {}) {
   el.addEventListener('focusin', (e) => { if (e.target.dataset.num) { focusSeen = focusSeen?.key === e.target.dataset.num ? focusSeen : { key: e.target.dataset.num, ids: seenOf(e.target.dataset.num) }; } });
   el.addEventListener('change', (e) => {
     const key = e.target.dataset.num;
-    if (!key) return;
+    // Closing a room takes its boxes away, and a browser can report the last one as changed once more.
+    // By then this is no room, or another one, and the number is saved already.
+    if (!key || !id || shownId !== id) return;
     const v = parse(e.target.value), [cat, f] = key.split('.');
     const ids = focusSeen?.key === key ? focusSeen.ids : null;
     focusSeen = null;
@@ -169,7 +172,7 @@ export function roomPicker(el, store, { exams = false } = {}) {
     const card = (r) => {
         const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
         const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
-        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small>${list.length > 1 && cats.length ? `<small>${timesOf(list, cats)}</small>` : ''}<span class="marks">${cats.map((c) => `${catMark(c)}<span title="${CAT_NAME[c]}">${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
+        return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small>${list.length > 1 && cats.length ? `<small>${timesOf(list, cats)}</small>` : ''}<span class="marks">${cats.map((c) => `<span title="${CAT_NAME[c]}">${catMark(c)}${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
     };
     const search = `<input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">`;
     if (store.limited) {

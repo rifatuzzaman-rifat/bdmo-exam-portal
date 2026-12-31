@@ -134,7 +134,7 @@ dt { color: var(--soft); font-size: .95rem; } dd { font-weight: 650; font-size: 
 .roomgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; }
 .roombtn { background: var(--paper); border: 2px solid transparent; border-radius: 14px; padding: 14px; display: grid; gap: 2px; align-content: start; text-decoration: none; color: var(--ink); } .roombtn:hover { border-color: var(--blue); }
 .roombtn > b { font-size: 1.7rem; line-height: 1.1; font-weight: 750; }
-.marks { display: flex; align-items: center; margin-top: 6px; font-weight: 600; } .marks span { margin-right: 12px; }
+.marks { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 6px; font-weight: 600; } .marks span { white-space: nowrap; } .marks .mark { margin-right: 4px; }
 .roombtn em { font-style: normal; font-size: .88rem; font-weight: 600; justify-self: start; border-radius: 99px; padding: 1px 12px; background: var(--pale); margin-top: 6px; } .roombtn em.warn { background: var(--amber-soft); } .roombtn em.bad { background: var(--red-soft); } .roombtn em.ok { background: var(--good-soft); }
 .roomhead { display: flex; align-items: center; gap: 12px; } .roomhead > div { flex: 1; min-width: 0; } .roomhead h2 { font-size: 2rem; font-weight: 800; line-height: 1.1; }
 .catcard { gap: 10px; overflow: hidden; padding-top: 0; } .catcard h3 { background: var(--cat); color: var(--on); margin: 0 -18px 4px; padding: 10px 18px; display: flex; align-items: center; flex-wrap: wrap; } .catcard h3 .mark { background: var(--on); font-size: 1.3rem; } .catcard h3 small { color: inherit; margin-left: auto; font-weight: 500; font-size: .92rem; }
@@ -164,7 +164,7 @@ progress { appearance: none; width: 100%; height: 10px; border: 0; border-radius
 .rooms tr:not(.first) td:nth-child(2) { text-align: right; }
 .rooms tr.first > * { border-top-color: #9cc3e6; } .rooms tr:not(.first) td { border-top-color: #e3eef8; } .rooms tr:not(.first) td:first-child { text-align: left; white-space: nowrap; } .rooms small { display: block; }
 .data td.bad, .data td.ok { font-weight: 700; } .data td.bad { background: var(--yellow); color: #3a2600; }
-.edit th, .edit td { padding: 5px; text-align: left; } .edit th { padding: 8px 5px; } .edit input { min-width: 104px; padding: 6px 10px; min-height: 42px; } .edit td:nth-child(2) input, .edit td:nth-child(3) input { min-width: 130px; } .edit input[data-seats], .edit td:nth-child(n+4) input { min-width: 158px; } .edit td input + input { margin-top: 4px; } .edit .lock input { border-color: #c98a00; }
+.edit th, .edit td { padding: 5px; text-align: left; } .edit th { padding: 8px 5px; } .edit input { min-width: 104px; padding: 6px 10px; min-height: 42px; } .edit td:nth-child(2) input, .edit td:nth-child(3) input { min-width: 130px; } .edit input[data-seats], .edit td:nth-child(n+4) input { min-width: 172px; padding: 6px 8px; } .edit td input + input { margin-top: 4px; } .edit .lock input { border-color: #c98a00; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; } .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .pair span { grid-column: 1 / -1; font-weight: 600; }
 .savebar { position: sticky; bottom: 0; background: var(--ground); padding: 12px 0; }
 /* my room, inside the control room */
