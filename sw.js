@@ -1,9 +1,9 @@
 // VERSION is written by "npm run stamp". It changes whenever a site file changes,
 // which makes phones fetch the new files together.
-const VERSION = '099c92645a';
+const VERSION = '22408f7015';
 const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'help.js', 'styles.css', 'core.js', 'student.js', 'plan.js', 'motion.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'festival.webp', 'slogan.webp', 'footer.svg', 'icon-192.png'];
 const FONTS = ['fonts/anek-bengali.woff2', 'fonts/anek-latin.woff2'];
-const STAFF = ['help-desk.js', 'check-in.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'super.js', 'approve.js', 'assign.js', 'exams.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
+const STAFF = ['help-desk.js', 'check-in.js', 'marking.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'super.js', 'approve.js', 'assign.js', 'exams.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
 const LATEST = ['data.json', 'config.js']; // can be edited on GitHub at any time, so ask the network first
 const APP = `bdmo-app-${VERSION}`, STAFF_CACHE = `bdmo-staff-${VERSION}`, DATA = 'bdmo-data';
 // Always asks the site, but a file that did not change (such as the fonts) is not sent again.

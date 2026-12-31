@@ -33,7 +33,7 @@ test('access rules', async () => {
     await assertFails(setDoc(doc(as(u), 'private/codes'), { volunteer: 'hacked-code' }));
     await assertFails(getDoc(doc(as(u), 'members', u === 'v' ? 'c' : 'v')));
     await assertSucceeds(setDoc(doc(as(u), 'events/e/counts/r'), room));
-    await assertSucceeds(getDocs(collection(as(u), 'events/e/counts')));
+    await (u.startsWith('c') ? assertSucceeds : assertFails)(getDocs(collection(as(u), 'events/e/counts'))); // the whole list has the winners
     await assertFails(deleteDoc(doc(as(u), 'events/e/counts/r')));
     await assertFails(setDoc(doc(as(u), 'events/e/counts/r'), { ...room, extra: 1 }));
   }
@@ -217,4 +217,15 @@ test('a volunteer changes only the rooms assigned to them', async () => {
   await assertSucceeds(set(as('c'), 's1', '')); await assertFails(count('p2', 's1')); await assertSucceeds(count('c', 's1'));
   await assertFails(deleteDoc(doc(as('c'), 'assign/s1')));
   await assertSucceeds(setDoc(doc(as('c'), 'log/s1'), entry('c', { kind: 'assign' }))); await assertFails(setDoc(doc(as('p1'), 'log/s2'), entry('p1', { kind: 'assign' })));
+});
+test('script checking and winners are closed to volunteers, also in their own words', async () => {
+  await join('p1', 'volunteer', V); await join('c', 'control', C);
+  for (const id of ['J~marks', 'J~prizes']) {
+    const at = (db) => doc(db, 'events/e/counts', id);
+    await assertSucceeds(setDoc(at(as('c')), room)); await assertSucceeds(getDoc(at(as('c')))); await assertSucceeds(getDoc(at(by('first'))));
+    await assertFails(getDoc(at(as('p1')))); await assertFails(setDoc(at(as('p1')), room)); await assertFails(getDoc(at(as('stranger'))));
+  }
+  await assertFails(getDocs(collection(as('p1'), 'events/e/counts'))); await assertSucceeds(getDocs(collection(as('c'), 'events/e/counts')));
+  await assertSucceeds(getDoc(doc(as('p1'), 'events/e/counts/s1'))); await assertSucceeds(getDoc(doc(as('p1'), 'events/e/counts/s1~in')));
+  await assertSucceeds(getDoc(doc(as('c'), 'private/marking'))); await assertSucceeds(getDoc(doc(by('first'), 'private/marking'))); await assertFails(getDoc(doc(as('p1'), 'private/marking'))); await assertFails(setDoc(doc(as('c'), 'private/marking'), { a: 1 })); await assertFails(getDoc(doc(as('c'), 'private/codes')));
 });

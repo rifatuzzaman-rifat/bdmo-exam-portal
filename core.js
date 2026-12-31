@@ -68,11 +68,13 @@ export const isConflict = (reg) => new Set((reg?.h || []).map((x) => x.v)).size 
 
 export const emptyRoom = () => ({ f: {}, n: {} });
 // scripts and who brought them belong to the control room's own count, see checkId below.
-const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|scripts|scriptsBy)$/;
+// The last line is for script checking, see marksId below.
+const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|scripts|scriptsBy|cut|[ab][0-8]|c[0-8]([ud][1-9]\d?)?|w[a-z0-9]{1,24})$/;
+const TEXT_KEY = /\.(scriptsBy|w[a-z0-9]+)$/;
 
 export function cleanRoom(r) {
   const out = emptyRoom();
-  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k], k.endsWith('By')), null);
+  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k], TEXT_KEY.test(k)), null);
   for (const id of Object.keys(r?.n || {}).sort()) {
     const x = r.n[id];
     if (ID.test(id) && x) out.n[id] = { by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0, t: cleanStr(x.t, 500) };
@@ -135,7 +137,7 @@ export function calcRow(setupCat, room, cat) {
 export function allRooms(setup, counts) {
   const planned = setup?.rooms || [];
   const known = new Set(planned.map((r) => r.id));
-  const used = Object.keys(counts || {}).filter((id) => (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
+  const used = Object.keys(counts || {}).filter((id) => !isMarking(id) && (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
   const extra = [...new Set(used.map(baseId))].filter((id) => !known.has(id)).sort()
     .map((id) => ({ id, name: id, where: 'Not in the seat plan', cats: {}, unplanned: true }));
   return [...planned, ...extra];
@@ -176,6 +178,59 @@ export function checkIns(setup, counts) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Script checking. Each category has two entries among the counts: one for the numbers of scripts with each
+// mark, and one for the winners, which volunteers may not read. Fields: a0 to a8 after the first check, b0 to
+// b8 after the second (only what changed), cut the cutmark, and w... one winner each. After the rough check,
+// c3 is the scripts with mark 3 and no arrow left over, c3u2 those with two up arrows and c3d1 with one down.
+// An up and a down arrow on one script cancel out. Arrows only order scripts inside a mark: 2 with any number
+// of up arrows still comes after 3 with any number of down arrows.
+export const MARKS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+export const PLACES = { 1: 'Champion', 2: '1st Runner-up', 3: '2nd Runner-up', H: 'Honorable Mention' };
+// Net arrows are one number: 2 for two up, -1 for one down, 0 for none.
+export const roughKey = (mark, net) => `c${mark}${net ? `${net > 0 ? 'u' : 'd'}${Math.abs(net)}` : ''}`;
+export function readRough(key) {
+  const m = /^c([0-8])(?:([ud])([1-9]\d?))?$/.exec(key || '');
+  return m && { key, mark: +m[1], net: m[2] ? (m[2] === 'u' ? 1 : -1) * m[3] : 0 };
+}
+export const arrowsText = (net) => { const n = Math.abs(net), a = net > 0 ? '↑' : '↓'; return n > 3 ? `${a}×${n}` : a.repeat(n); };
+const byMark = (x, y) => (y.mark ?? -1) - (x.mark ?? -1) || y.net - x.net;
+export const marksId = (cat) => `${cat}~marks`;
+export const prizesId = (cat) => `${cat}~prizes`;
+export const isMarking = (id) => /~(marks|prizes)$/.test(id);
+// A winner is one short text, such as "14u2:12345": place, mark and arrows, then the username.
+export const winnerText = ({ place, mark, net, name }) => `${place}${mark === null ? '-' : roughKey(mark, net).slice(1)}:${name}`;
+export function readWinner(text) {
+  const m = /^([123H])(-|[0-8](?:[ud][1-9]\d?)?):(.+)$/.exec(text || '');
+  const { mark, net } = (m && readRough(`c${m[2]}`)) || { mark: null, net: 0 };
+  return m && { place: m[1], mark, net, name: m[3] };
+}
+const addUp = (list) => (list.some((v) => v === null) ? null : list.reduce((a, b) => a + b, 0));
+export function marking(setup, counts, cat) {
+  const f = counts?.[marksId(cat)]?.f || {}, all = (k) => MARKS.map((i) => regValue(f[`${cat}.${k}${i}`]));
+  const units = checkIns(setup, counts).flatMap((u) => u.rows.filter((r) => r.cat === cat)), got = units.filter((r) => r.got !== null);
+  const first = all('a'), second = all('b').map((v, i) => v ?? first[i]), cut = regValue(f[`${cat}.cut`]);
+  const firstTotal = addUp(first), from = MARKS.filter((i) => cut !== null && i >= cut), sent = cut === null || firstTotal === null ? null : addUp(from.map((i) => second[i]));
+  // Every mark has a row without arrows. Rows with arrows exist only when somebody added them.
+  const rough = [...new Set([...MARKS.map((i) => `c${i}`), ...Object.keys(f).map((k) => k.split('.')[1]).filter((k) => readRough(k) && (regValue(f[`${cat}.${k}`]) !== null || isConflict(f[`${cat}.${k}`])))])]
+    .map((k) => ({ ...readRough(k), n: regValue(f[`${cat}.${k}`]) })).sort(byMark);
+  const final = MARKS.map((i) => { const got = rough.filter((r) => r.mark === i && r.n !== null); return got.length ? got.reduce((a, r) => a + r.n, 0) : null; });
+  // Marks under the cutmark are counted only if somebody sorted them too.
+  const expected = sent === null ? null : MARKS.reduce((a, i) => a + (i >= cut || final[i] !== null ? second[i] : 0), 0);
+  const finalTotal = sent === null || rough.some((r) => r.n === null && (r.mark >= cut || final[r.mark] !== null)) ? null : final.reduce((a, v) => a + (v || 0), 0);
+  let sum = 0;
+  const ranks = finalTotal === null ? [] : rough.filter((r) => r.n).map((r) => ({ ...r, sum: sum += r.n }));
+  const w = counts?.[prizesId(cat)]?.f || {}, at = (x) => ({ 1: 0, 2: 1, 3: 2, H: 3 })[x.place];
+  const winners = Object.keys(w).map((k) => ({ key: k.split('.')[1], ...readWinner(regValue(w[k])) })).filter((x) => x.place)
+    .sort((x, y) => at(x) - at(y) || byMark(x, y) || cmp(x.name, y.name));
+  const clashes = [f, w].reduce((n, x) => n + Object.values(x).filter(isConflict).length, 0);
+  return {
+    cat, clashes, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
+    first, firstTotal, second, secondTotal: addUp(second), cut, sent, rough, final, expected, finalTotal, ranks, winners,
+    state: winners.length ? 'done' : finalTotal !== null ? 'winners' : final.some((v) => v !== null) ? 'rough' : sent !== null ? 'second' : first.some((v) => v !== null) ? 'first' : 'none',
+  };
 }
 
 // With "cats", only the rooms and categories of one exam.
@@ -517,6 +572,48 @@ export function reportText(setup, counts, help) {
     ...(f.papers.length ? part('Question papers', l.papers) : ['Question papers: no difference found']), ...part('Answer scripts', l.scripts), ...part('Help requests', l.help)].join('\n');
 }
 
+// Script checking of every category, for the results report. "left" is what stops it from being final.
+const TODO = { none: 'not started', first: 'first check not finished', second: 'rough check not finished', rough: 'rough check not finished' };
+export const markText = (x) => (x.mark === null ? '' : `${x.mark}${arrowsText(x.net)}`);
+export function markProblems(m) {
+  const order = Object.keys(PLACES), known = m.winners.filter((w) => w.mark !== null), out = [];
+  if (m.clashes) out.push(`${m.clashes} ${m.clashes === 1 ? 'number is' : 'numbers are'} in conflict`);
+  if (m.firstTotal !== null && m.received !== null && m.firstTotal !== m.received) out.push(`the first check has ${m.firstTotal} scripts and Handover has ${m.received}`);
+  if (m.secondTotal !== m.firstTotal) out.push(`the total changed from ${m.firstTotal} to ${m.secondTotal} in the second check`);
+  if (m.finalTotal !== null && m.finalTotal !== m.expected) out.push(`the rough check has ${m.finalTotal} scripts, not ${m.expected}`);
+  if (m.finalTotal !== null) for (const r of m.rough) {
+    const n = known.filter((w) => w.mark === r.mark && w.net === r.net).length;
+    if (n > (r.n || 0)) out.push(`${n} ${n === 1 ? 'winner has' : 'winners have'} the mark ${markText(r)}, but the rough check has ${r.n || 0}`);
+  }
+  for (let i = 1; i < order.length; i++) {
+    const better = known.filter((w) => order.indexOf(w.place) < i), here = known.filter((w) => w.place === order[i]), high = here.find((w) => better.some((b) => byMark(w, b) < 0));
+    if (high) out.push(`${PLACES[order[i]]} ${high.name} has a higher mark than somebody with a better prize`);
+  }
+  return out;
+}
+export function results(setup, counts) {
+  const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used)
+    .map((m) => ({ ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, problems: markProblems(m) }));
+  const left = cats.flatMap((m) => [...(m.waiting ? [`${m.name}: ${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.finalTotal === null ? [`${m.name}: ${TODO[m.state] || TODO.rough}`] : m.winners.length ? [] : [`${m.name}: no winners entered`]), ...m.problems.map((x) => `${m.name}: ${x}`)]);
+  return { cats, left: cats.length ? left : ['no scripts yet'] };
+}
+export const prizeList = (m) => Object.entries(PLACES).map(([place, name]) => ({ place, name, list: m.winners.filter((w) => w.place === place) }));
+export function resultsText(setup, counts) {
+  const r = results(setup, counts);
+  return [setup.event.name, [day(setup.event.date, 'en'), setup.event.venue].filter(Boolean).join(', '), ...(r.left.length ? ['RESULTS, NOT FINAL', ...r.left.map((x) => `- ${x}`)] : ['RESULTS']),
+    ...r.cats.flatMap((m) => ['', `${m.name}: ${m.winners.length} ${m.winners.length === 1 ? 'winner' : 'winners'}`, ...prizeList(m).filter((p) => p.list.length).map((p) => `${p.name} (${p.list.length}): ${p.list.map((w) => w.name).join(', ')}`)])].join('\n');
+}
+const csvFile = (lines) => '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+export const winnersCsv = (setup, counts) => csvFile([['Category', 'Prize', 'Username', 'Mark', 'Arrows', 'Mark with arrows'],
+  ...results(setup, counts).cats.flatMap((m) => m.winners.map((w) => [m.name, PLACES[w.place], w.name, w.mark, w.mark === null ? null : w.net, markText(w)]))]);
+export const marksCsv = (setup, counts) => csvFile([['Category', 'Step', ...MARKS.map((i) => `Mark ${i}`), 'Total'],
+  ...results(setup, counts).cats.flatMap((m) => [['First check', m.first, m.firstTotal], ['After second check', m.second, m.secondTotal], ['After rough check', m.final, m.finalTotal], ...arrowRows(m).map((x) => [x.name, x.list, null])].map(([name, list, total]) => [m.name, name, ...list, total]))]);
+// The rough check again, one line for each number of arrows.
+export function arrowRows(m) {
+  const nets = [...new Set(m.rough.map((r) => r.net))].sort((a, b) => b - a);
+  return nets.length < 2 ? [] : nets.map((x) => ({ name: x ? `Of these, ${arrowsText(x)}` : 'Of these, no arrow', list: MARKS.map((i) => m.rough.find((r) => r.mark === i && r.net === x)?.n ?? null) }));
+}
+
 export function masterCsv(setup, counts) {
   const sum = summarize(setup, counts);
   const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by', 'Scripts received', 'Scripts minus present', 'Scripts check', 'Scripts brought by', 'Scripts received by']];
@@ -535,7 +632,7 @@ export function masterCsv(setup, counts) {
       ]);
     }
   }
-  return '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return csvFile(lines);
 }
 
 // ---------------------------------------------------------------------------
@@ -584,12 +681,14 @@ export function cleanState(x) {
   };
 }
 const LOG_NAME = { ...FIELD_NAME, scripts: 'Answer scripts', scriptsBy: 'Brought by' };
-const said = (v) => v ?? 'blank';
+const STEP = { a: 'after the first check', b: 'after the second check', c: 'after the rough check' };
+const logName = (f) => LOG_NAME[f] || (f === 'cut' ? 'Cutmark' : f[0] === 'w' ? 'winner' : `mark ${f[1]}${arrowsText(readRough(f)?.net || 0)} ${STEP[f[0]]}`);
+const said = (v) => { const w = typeof v === 'string' && readWinner(v); return w ? `${PLACES[w.place]}, ${w.name}${w.mark === null ? '' : `, ${w.mark}${arrowsText(w.net)}`}` : v ?? 'blank'; };
 // What a person would say changed between two copies of a room, with the old and new values.
 export function countChanges(before, after, name) {
   const out = [], sign = (by) => (by && by !== name ? ` (${by})` : '');
   for (const key of Object.keys(after?.f || {})) {
-    const a = before?.f?.[key], b = after.f[key], [cat, f] = key.split('.'), label = `${CAT_NAME[cat]} ${LOG_NAME[f]}`;
+    const a = before?.f?.[key], b = after.f[key], [cat, f] = key.split('.'), label = `${CAT_NAME[cat]} ${logName(f)}`;
     if (isConflict(b)) {
       if (!isConflict(a) || a.h.length !== b.h.length) out.push(`${label}: two different numbers, ${b.h.map((h) => `${said(h.v)} (${h.by})`).join(' and ')}`);
     } else if (isConflict(a)) out.push(`${label}: ${a.h.map((h) => said(h.v)).join(' or ')} settled as ${said(regValue(b))}${sign(latest(b)?.by)}`);

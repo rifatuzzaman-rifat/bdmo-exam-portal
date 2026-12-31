@@ -51,6 +51,54 @@ async function test(name, f) {
   try { await f(who); console.log('ok -', name); } catch (e) { failed++; console.log('FAILED -', name, '\n  ', String(e.message).split('\n').slice(0, 4).join('\n   ')); }
   for (const p of all) await p.ctx.close();
 }
+await test('script checking goes from the stacks to the winners', async (who) => {
+  const a = await who('control'), b = await who('control'), shot = async (p, name) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/marks-${name}.png`, fullPage: true }); };
+  const p = a.page, box = (k) => p.locator(`[data-mk="${k}"]`), type = async (k, v) => { await box(k).fill(String(v)); await box(k).blur(); };
+  await count('s-203~in', 'J.scripts', 40);
+  await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=J]'); await has(p, '#marks .tile', '40');
+  await p.locator('[data-mk=a0]').click(); for (const v of [9, 10, 8, 6]) { await p.keyboard.type(String(v)); await p.keyboard.press('Enter'); }
+  await type('a4', 3); await type('a6', 2); await type('a7', 1); await p.click('[data-mk-do=zero]'); await has(p, '#marks .bad', '1 script missing');
+  await type('a4', 4); await has(p, '#marks .warn', 'Total 40'); assert.equal(await box('a8').inputValue(), '0');
+  await type('cut', 9); assert.equal(await box('cut').inputValue(), ''); await type('cut', 4); await has(p, '#marks', '7 scripts go to the second check');
+  await p.click('[data-mk-do=move]'); await has(p, '#marks', '8 scripts go'); assert.equal(await box('b3').inputValue(), '5'); assert.equal(await box('b4').inputValue(), '5'); assert.equal(await box('a3').inputValue(), '6'); await has(p, '.stacks small', 'was 6');
+  for (const [k, v] of [['c8', 0], ['c7', 1], ['c6', 2], ['c5', 0], ['c4', 1]]) await type(k, v); await has(p, '#marks .bad', '4 scripts missing');
+  assert.ok(await p.evaluate(() => { const [h, r] = ['.rough thead', '.rough tbody'].map((x) => [...document.querySelector(`${x} tr`).children].map((c) => Math.round(c.getBoundingClientRect().left))); return h.join() === r.join(); }), 'the columns line up');
+  const pile = async (mark, up, down, n) => { await p.selectOption('[data-pile=mark]', mark); for (const [k, v] of [['up', up], ['down', down], ['n', n]]) await p.fill(`[data-pile=${k}]`, v); await p.click('.pile button'); };
+  await pile('4', '2', '', '2'); await has(p, '#marks .good', '4↑↑ has 2 scripts'); await pile('4', '1', '2', '1'); await has(p, '#marks .good', '4↓ has 1 script'); await p.fill('[data-pile=down]', '1'); await has(p, '.pile button', 'Add to 4↓'); await pile('4', '', '1', '1'); await has(p, '#marks .good', '4↓. It now has 2'); await has(p, '#marks .good', 'All 8 scripts came back');
+  await pile('4', '5', '', 'x'); await has(p, '#marks .warn', 'Write how many scripts'); await pile('4', '1', '1', '1'); assert.equal(await box('c4').inputValue(), '2'); await type('c4', 1); await pile('7', '', '1', '1'); await type('c7d1', ''); assert.equal(await box('c7d1').count(), 0); await has(p, '.ranks tr', '4↑↑');
+  const win = async (name, place, mark) => { await p.selectOption('[data-add=place]', place); await p.fill('[data-add=name]', name); await p.selectOption('[data-add=row]', mark); await p.click('.winadd:not(.pile) button'); await has(p, '.winners li', name); };
+  await p.fill('[data-add=name]', 'user_one'); await p.click('.winadd:not(.pile) button'); assert.equal(await p.locator('.winners li').count(), 0, 'numbers only');
+  await win('5550001', '1', 'c7'); await win('5550002', '2', 'c6'); await win('5550003', 'H', 'c4u2'); assert.equal(await p.locator('.winners li').count(), 3);
+  // Everybody in the control room sees it, and only they do
+  await b.page.click('[data-tab=marks]'); await b.page.click('[data-mk-cat=J]'); await has(b.page, '.winners li', '5550002'); await has(b.page, '[data-mk-cat=J]', 'Winners saved');
+  await b.page.locator('.winners li', { hasText: '5550002' }).locator('button').click(); await p.waitForFunction(() => document.querySelectorAll('.winners li').length === 2);
+  await b.page.click('[data-mk-cat=P]'); assert.equal(await b.page.locator('.winners li').count(), 0); assert.equal(await b.page.locator('[data-mk=a0]').inputValue(), '');
+  await shot(p, 'computer'); await p.setViewportSize({ width: 390, height: 844 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await shot(p, 'phone'); await p.setViewportSize({ width: 320, height: 640 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await p.setViewportSize({ width: 1200, height: 844 });
+  // The file for volunteers has neither marks nor winners, the backup has both
+  await p.click('[data-tab=files]'); const file = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); };
+  assert.doesNotMatch(await file('[data-do=share]'), /5550001|~marks|~prizes/); assert.match(await file('[data-do=save]'), /5550001/);
+  await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /5550001/); await p.click('[data-do=p-prizes]'); assert.match(await p.locator('#print').innerHTML(), /5550001/);
+  // The report of all categories, from both places
+  await p.evaluate(() => { navigator.share = async (x) => { window.shared = x.text; }; }); await p.click('#marks [data-do=sendresults]'); await p.waitForFunction(() => /NOT FINAL[\s\S]*Champion \(1\): 5550001/.test(window.shared));
+  const csv = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); }; assert.match(await csv('#marks [data-do=winnerscsv]'), /Junior,Honorable Mention,5550003,4,2,4↑↑/); assert.match(await csv('#marks [data-do=markscsv]'), /Junior,First check,9,10,8,6,4,0,2,1,0,40/);
+  await p.click('[data-tab=files]'); await p.click('#files [data-do=p-results]'); assert.match(await p.locator('#print').innerHTML(), /Results report[\s\S]*5550003/);
+  if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/marks.pdf`, preferCSSPageSize: true });
+});
+await test('script checking works offline, and two people counting the same stack see both numbers', async (who) => {
+  const a = await who('control'), b = await who('control');
+  for (const x of [a, b]) { await x.page.click('[data-tab=marks]'); await x.page.click('[data-mk-cat=S]'); }
+  const type = async (x, v) => { await x.page.fill('[data-mk=a2]', v); await x.page.locator('[data-mk=a2]').blur(); };
+  await a.ctx.setOffline(true); await b.ctx.setOffline(true); await type(a, '11'); await type(b, '12'); await a.ctx.setOffline(false); await b.ctx.setOffline(false);
+  await has(a.page, '#marks .bad', 'Two different numbers for mark 2', { timeout: 30000 }); await type(a, '12'); await b.page.waitForFunction(() => document.querySelector('[data-mk=a2]').value === '12' && !document.querySelector('#marks .bad'));
+});
+await test('winners stay closed until the new rules are published, and the marks work', async (who) => {
+  const old = rules.replace(/match \/private\/marking \{[^}]*\}/, '').replace(/allow get: if control\(\) \|\| \(staff\(\) && !roomId[^;]*;\s*allow list: if control\(\);/, 'allow read: if staff();');
+  assert.notEqual(old, rules); assert.match(old, /allow read: if staff\(\);\s*allow create, update: if staff\(\) && \(control/); await setRules(old); await pause(500);
+  try {
+    const { page } = await who('control'); await page.click('[data-tab=marks]'); await page.click('[data-mk-cat=HS]'); await has(page, '#marks', 'Winners are off until'); assert.equal(await page.locator('.winadd').count(), 0);
+    await page.fill('[data-mk=a1]', '5'); await page.locator('[data-mk=a1]').blur(); await has(page, '#status', 'all sent');
+  } finally { await setRules(rules); }
+});
 await test('a number being typed is saved although somebody else changed the room meanwhile', async (who) => {
   const { page, open, stored } = await who('volunteer', ['s-203']); await open('s-203');
   await field(page, 'Junior Present').click(); await page.keyboard.type('27'); await count('s-203', 'J.sent', 44); await page.waitForFunction(() => document.querySelector('[data-num="J.sent"]').value === '44');

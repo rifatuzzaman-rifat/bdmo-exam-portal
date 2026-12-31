@@ -18,7 +18,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
 
   function lockCard() {
     return `<div class="card"><h2>Lock the exam</h2>
-      ${store.frozen ? '<p class="banner warn"><b>Counts are locked.</b> Nobody can change a number until you reopen them.</p>' : '<p>When the exam is finished, lock the counts so that no number can change. You can reopen them. A phone that is offline keeps its unsent counts and sends them only if you reopen.</p>'}
+      ${store.frozen ? '<p class="banner warn"><b>Counts are locked.</b> Nobody can change a number until you reopen them.</p>' : '<p>When the exam and the script checking are finished, lock the counts so that no number can change. You can reopen them. A phone that is offline keeps its unsent counts and sends them only if you reopen.</p>'}
       ${button(store.frozen ? 'unfreeze' : 'freeze', store.frozen ? 'Reopen counts' : 'Lock all counts')}${note('lock')}
       <h3>Seat plan</h3><p>${store.locks.planLocked ? 'Only superadmins can change the seat plan or start fresh.' : 'The control room can also change the seat plan and start fresh.'}</p>
       ${button(store.locks.planLocked ? 'planopen' : 'planlock', store.locks.planLocked ? 'Let the control room change it' : 'Only superadmins')}${note('plan')}</div>`;

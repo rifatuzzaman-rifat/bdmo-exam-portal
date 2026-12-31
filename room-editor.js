@@ -191,7 +191,7 @@ export function roomPicker(el, store, { exams = false } = {}) {
 
 // A number is saved when the cursor leaves its box. A phone that is locked or closed never gets there,
 // so save it as soon as the page goes out of sight, or the room is closed with the Back button.
-const saveBox = (a) => { if (a?.matches?.('[data-num], [data-ci], [data-ci-by]') && typed(a)) a.dispatchEvent(new Event('change', { bubbles: true })); };
+const saveBox = (a) => { if (a?.matches?.('[data-num], [data-ci], [data-ci-by], [data-mk]') && typed(a)) a.dispatchEvent(new Event('change', { bubbles: true })); };
 export const saveTyped = () => saveBox(document.activeElement);
 // Some browsers report no change for a box that was redrawn while somebody typed in it.
 document.addEventListener('focusout', (e) => saveBox(e.target), true);
@@ -344,12 +344,13 @@ export function download(name, text, type) {
 }
 const slug = (s) => String(s).replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 export const fileName = (store, what, ext) => `bdmo-${store.setup.event.id}-${slug(what)}-${stamp(Date.now()).replace(/[: ]/g, '').replace(/^(\d{4}-\d\d-\d\d)/, '$1-')}.${ext}`;
-export const saveBackup = (store) => download(fileName(store, store.who.name || 'counts', 'json'), store.exportText(), 'application/json');
+export const saveBackup = (store, all = true) => download(fileName(store, store.who.name || 'counts', 'json'), store.exportText(all), 'application/json');
 export async function shareBackup(store) {
+  // This file goes to volunteers, so it leaves out script checking and the winners.
   // Phones refuse to share .json files, so the shared copy is a .txt with the same contents.
-  const file = new File([store.exportText()], fileName(store, store.who.name || 'counts', 'txt'), { type: 'text/plain' });
-  if (!navigator.canShare?.({ files: [file] })) return saveBackup(store);
-  try { await navigator.share({ files: [file], title: 'BdMO room counts' }); } catch (e) { if (e.name !== 'AbortError') saveBackup(store); }
+  const file = new File([store.exportText(false)], fileName(store, store.who.name || 'counts', 'txt'), { type: 'text/plain' });
+  if (!navigator.canShare?.({ files: [file] })) return saveBackup(store, false);
+  try { await navigator.share({ files: [file], title: 'BdMO room counts' }); } catch (e) { if (e.name !== 'AbortError') saveBackup(store, false); }
 }
 export async function importFiles(store, files) {
   const out = [];
