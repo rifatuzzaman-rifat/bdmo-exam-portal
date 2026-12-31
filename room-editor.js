@@ -1,9 +1,9 @@
 // Pieces both staff pages share: the room editor, status line, sign-in card and file helpers.
 import { shortId } from './approve.js';
 import { roomNews } from './assign.js';
-import { examShown, examChips, timesOf } from './exams.js';
+import { examToCount, examChips, chooseExam, catsShown, timesOf } from './exams.js';
 import { compare, appear } from './motion.js';
-import { sessionsOf, dhakaNow, finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
+import { dhakaNow, finds, roomHasData, conflictsIn, allRooms, CAT_NAME, catMark, FIELDS, FIELD_NAME, MAX_COUNT, calcRow, roomCats, isConflict, notesOf, rollsLabel, esc, stamp, toLatinDigits } from './core.js';
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const signed = (n) => (n === null ? '—' : n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
@@ -65,7 +65,7 @@ export function paint(el, html, force = false) {
 export const freeze = (el, on, what) => el.querySelectorAll(what).forEach((x) => { x.disabled = on; });
 
 export function roomEditor(el, store, { control = false } = {}) {
-  let id = null, shownId = null, focusSeen = null, noteDraft = '';
+  let id = null, shownId = null, shownExam = null, focusSeen = null, noteDraft = '';
   // A note that is typed but not added yet survives closing the page.
   const draftKey = () => `bdmo.note.${id}`;
   const keepDraft = () => { try { if (noteDraft) localStorage.setItem(draftKey(), noteDraft); else localStorage.removeItem(draftKey()); } catch { /* storage full or blocked */ } };
@@ -93,13 +93,19 @@ export function roomEditor(el, store, { control = false } = {}) {
   function draw(force = false) {
     if (!id) { paint(el, '', true); shownId = null; return; }
     const plan = store.setup.rooms.find((r) => r.id === id) || { id, name: id, where: 'Not in the seat plan', cats: {} };
-    const room = store.room(id), cats = roomCats(plan, room), notes = notesOf(room);
+    const room = store.room(id), all = roomCats(plan, room), notes = notesOf(room), ex = examToCount(store), now = catsShown(ex, all);
+    // The other exam's categories wait behind the chips. Two different counts always show, or nobody would find them.
+    const clash = conflictsIn(room).map((x) => x.cat), cats = all.filter((c) => now.includes(c) || clash.includes(c));
+    if (shownId === id && shownExam !== null && shownExam !== ex.v && el.contains(document.activeElement)) saveTyped(); // the next exam started while somebody typed
+    shownExam = ex.v;
+    const list = ex.list.filter((s) => s.cats.some((c) => all.includes(c))), other = all.length > now.length && ex.v !== 'all';
     const mine = store.canEdit(id), holder = store.holder(id);
     const state = !store.configured ? '' : store.isUnsent(id) ? `<span class="pill warn" data-live="${esc(id)}.sent">Not sent yet</span>` : Object.keys(room.f).length || notes.length ? `<span class="pill ok" data-live="${esc(id)}.sent">Sent</span>` : '';
     paint(el, `<div class="roomhead"><div><h2>Room ${esc(plan.name)}</h2><p class="quiet">${esc(plan.where)}</p></div>${state}<button data-close>Close</button></div>
       ${mine ? '' : `<p class="banner"><b>You can only look at this room.</b> ${holder ? `It is assigned to ${esc(holder.name)}.` : 'It is not assigned to anyone.'} The control room can assign it to you.</p>`}
       ${store.unseen(id) ? '<p class="banner warn">You are offline. If somebody has already counted here, you cannot see it yet.</p>' : ''}
-      ${cats.length ? '' : '<p class="banner warn">The seat plan has no category in this room.</p>'}
+      ${ex.list.length > 1 && (list.length > 1 || other) ? examChips({ ...ex, list: list.length > 1 ? list : ex.list }) : ''}
+      ${all.length ? cats.length ? '' : '<p class="banner">No category sits in this room in this exam. Choose the other exam above to see it.</p>' : '<p class="banner warn">The seat plan has no category in this room.</p>'}
       ${cats.map((c) => {
         const row = calcRow(plan.cats[c], room, c), u = row.unaccounted;
         return `<div class="card catcard c-${c}"><h3>${catMark(c)}${CAT_NAME[c]} <small>Rolls ${esc(rollsLabel(plan.cats[c]?.rolls)) || 'not set'}</small></h3>
@@ -146,6 +152,7 @@ export function roomEditor(el, store, { control = false } = {}) {
     if (!b) return;
     // iPhones leave the cursor in the box when a button is tapped, so save the typed number first.
     if (el.contains(document.activeElement) && document.activeElement.dataset.num) document.activeElement.blur();
+    if ('exam' in b.dataset) { chooseExam(store, b.dataset.exam); draw(); return; }
     if (b.dataset.step) {
       const [cat, f] = b.dataset.key.split('.'), plan = store.setup.rooms.find((r) => r.id === id);
       const now = calcRow(plan?.cats[cat], store.room(id), cat)[f] ?? 0;
@@ -163,31 +170,33 @@ export function roomEditor(el, store, { control = false } = {}) {
 }
 
 // The list of rooms to choose from. Each one links to #room-id.
-export function roomPicker(el, store, { exams = false } = {}) {
+export function roomPicker(el, store) {
   let query = '';
-  const doneOf = (r) => { const cs = roomCats(r, store.room(r.id)); return cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null); };
+  const doneOf = (r, cs) => cs.length && cs.every((c) => calcRow(r.cats[c], store.room(r.id), c).unaccounted !== null);
   function draw() {
     const rooms = allRooms(store.setup, store.counts).filter((r) => finds([r.name, r.where], query));
-    const list = sessionsOf(store.setup);
+    const ex = examToCount(store), { list } = ex, catsOfRoom = (r) => roomCats(r, store.room(r.id)), inExam = (r) => ex.v === 'all' || !catsOfRoom(r).length || catsShown(ex, catsOfRoom(r)).length;
     const card = (r) => {
-        const room = store.room(r.id), cats = roomCats(r, room), h = store.holder(r.id);
-        const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r) ? ['ok', 'Filled in'] : roomHasData(room) ? ['', 'Started'] : ['', ''];
+        // A room of the other exam shows its own categories and time, so nobody takes it for this one.
+        const room = store.room(r.id), all = roomCats(r, room), now = catsShown(ex, all), cats = now.length ? now : all, h = store.holder(r.id);
+        const started = now.length === all.length ? roomHasData(room) : cats.some((c) => FIELDS.some((f) => room.f[`${c}.${f}`]));
+        const state = conflictsIn(room).length ? ['bad', 'Conflict'] : store.configured && store.isUnsent(r.id) ? ['warn', 'Not sent'] : doneOf(r, cats) ? ['ok', 'Filled in'] : started ? ['', 'Started'] : ['', ''];
         return `<a class="roombtn ${store.canEdit(r.id) ? '' : 'view'}" href="#${encodeURIComponent(r.id)}" ${store.limited && store.canEdit(r.id) ? `data-in="${esc(r.id)}"` : ''}><b>${esc(r.name)}</b><small>${esc(r.where)}</small>${list.length > 1 && cats.length ? `<small>${timesOf(list, cats)}</small>` : ''}<span class="marks">${cats.map((c) => `<span title="${CAT_NAME[c]}">${catMark(c)}${c}</span>`).join('')}</span>${h && !(store.limited && store.canEdit(r.id)) ? `<small>${esc(h.name)}</small>` : ''}${state[1] ? `<em class="${state[0]}" data-live="${esc(r.id)}">${state[1]}</em>` : ''}</a>`;
     };
     const search = `<input type="search" data-keep="search" data-search placeholder="Room number or floor" aria-label="Search rooms" value="${esc(query)}">`;
     if (store.limited) {
-      const mine = allRooms(store.setup, store.counts).filter((r) => store.canEdit(r.id)), rest = rooms.filter((r) => !store.canEdit(r.id));
-      paint(el, `<h2>Your rooms</h2>${mine.length ? `<div class="roomgrid">${mine.map(card).join('')}</div>` : '<p class="banner">No room is assigned to you yet. Keep this page open. A message comes when the control room assigns one.</p>'}
+      const mine = allRooms(store.setup, store.counts).filter((r) => store.canEdit(r.id)), rest = rooms.filter((r) => !store.canEdit(r.id) && (query.trim() || inExam(r)));
+      paint(el, `<h2>Your rooms</h2>${examChips(ex)}${mine.length ? `<div class="roomgrid">${mine.map(card).join('')}</div>` : '<p class="banner">No room is assigned to you yet. Keep this page open. A message comes when the control room assigns one.</p>'}
         <h2>Other rooms</h2><p class="quiet">You can look at these but not change them.</p>${search}<div class="roomgrid">${rest.map(card).join('') || '<p>No room matches.</p>'}</div>`);
       return;
     }
     // A search looks at every room, so a room of the other exam is never "missing".
-    const ex = exams ? examShown(store) : null;
-    const here = ex && !query.trim() && ex.v !== 'all' ? rooms.filter((r) => roomCats(r, store.room(r.id)).some((c) => ex.cats.includes(c))) : rooms;
+    const here = query.trim() ? rooms : rooms.filter(inExam);
     paint(el, `<h2>Choose your room</h2>
-      ${ex ? examChips(ex) : ''}${search}
+      ${examChips(ex)}${search}
       <div class="roomgrid">${here.map(card).join('') || '<p>No room matches.</p>'}</div>`);
   }
+  el.addEventListener('click', (e) => { const b = e.target.closest('[data-exam]'); if (b) { chooseExam(store, b.dataset.exam); draw(); } });
   el.addEventListener('input', (e) => { if ('search' in e.target.dataset) { query = e.target.value; draw(); } });
   return draw;
 }

@@ -1,6 +1,7 @@
 import { createStore } from './sync.js';
 import { allRooms, reminders, clock, esc } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, examNow } from './room-editor.js';
+import { chooseExam } from './exams.js';
 import { askHelp } from './help-desk.js';
 import { appear } from './motion.js';
 import { roomSheets, printPages } from './print.js';
@@ -39,12 +40,13 @@ function remind() {
   if (fresh && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 150, 400, 150, 400]);
   buzzedFor = now;
   return list.map((x) => {
-    const names = x.rooms.map((r) => `<a href="#${encodeURIComponent(r.id)}">${esc(r.name)}</a>`).join(', '), exam = `${clock(x.start, 'en')} exam`;
+    const names = x.rooms.map((r) => `<a data-for="${x.start}" href="#${encodeURIComponent(r.id)}">${esc(r.name)}</a>`).join(', '), exam = `${clock(x.start, 'en')} exam`;
     return x.kind === 'count' ? `<div class="banner remind" role="status"><p><b>Time to count, ${exam}: ${names}</b></p><p>Fill in Returned and Present. Take the extra question papers to the control room.</p></div>`
       : `<div class="banner remind" role="status"><p><b>The ${exam} has ended: ${names}</b></p><p>Take the answer scripts to the control room.</p><button data-reminded="${esc(x.key)}">Done</button></div>`;
   }).join('');
 }
 $('#alerts').addEventListener('click', (e) => {
+  if (e.target.dataset.for) { chooseExam(store, e.target.dataset.for); draw(); } // the link opens the room at that exam
   const key = e.target.dataset.reminded;
   if (!key) return;
   reminded = [...reminded, key].slice(-40);

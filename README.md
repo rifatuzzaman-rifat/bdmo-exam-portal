@@ -175,6 +175,8 @@ The control room sees each volunteer's name, the room they have open, and when t
 This needs the rules in `firestore.rules` to be published. With older rules, everything else works as before.
 
 ## The control room can do a volunteer's work
+In the room report, the room list and the open room show only the categories of the exam that is running. Before the first exam, and on the days before, that is the first exam. The next exam takes over when it starts. The buttons above the rooms open another exam or the whole day. Two different counts always show, whichever exam is chosen.
+
 People who do both jobs need only `admin.html` and the control room code. The **Room report** tab has everything a volunteer has: choose a room, enter counts, add notes, ask for help, print the room sheet and open the student page. They appear in **Who is working** while they have a room open.
 
 The volunteer code opens only the volunteer page.

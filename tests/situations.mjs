@@ -1,5 +1,6 @@
 // Things people do on exam day that once lost a number, hid something or said something wrong.
 // Run with: npm run test:situations
+import { wholeDay } from './whole-day.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
@@ -34,6 +35,7 @@ let failed = 0, n = 0;
 async function person(role, rooms = []) {
   const ctx = await browser.newContext({ viewport: { width: role === 'control' ? 1200 : 390, height: 844 } }), name = `P${++n}`, said = [];
   await ctx.addInitScript(() => localStorage.setItem('bdmo.emulator', '1'));
+  await wholeDay(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000); page.on('dialog', (d) => { said.push(d.message()); d.accept(); });
   await page.goto(`${base}/${role === 'control' ? 'admin' : 'report'}.html`); await page.fill('[name=who]', name); await page.fill('[name=code]', `${role.slice(0, 3)}-code-2027`.replace('con-', 'ctl-')); await page.click('#join .primary'); await has(page, '#join h2', 'Waiting for approval');
@@ -181,6 +183,23 @@ await test('the real seat plan, where one room has all four categories, fits a p
   const v = await who('volunteer', [room.id]), c = await who('control');
   for (const w of [320, 360, 390, 412]) { await v.page.setViewportSize({ width: w, height: 800 }); assert.equal(await v.page.evaluate(() => [...document.querySelectorAll('.roombtn .marks span')].filter((x) => x.getBoundingClientRect().right > x.closest('.roombtn').getBoundingClientRect().right - 8).length), 0, `width ${w}`); }
   await has(c.page, '#live .banner.bad', `${room.name} (10:00 AM and 2:00 PM)`);
+});
+await test('the room report shows only the exam that is running', async (who) => {
+  const real = JSON.parse(readFileSync('data.json')), { rooms } = real, four = rooms.filter((r) => Object.keys(r.cats).length === 4)[1].id, late = rooms.find((r) => Object.keys(r.cats).join() === 'HS').id;
+  await put('portal/current', { json: JSON.stringify({ ...real, event: { ...real.event, id: event }, rev: 901, by: 'T', at: Date.now() }), rev: 901, at: serverTimestamp() });
+  const v = await who('volunteer', [four, late]), { page } = v, at = (t, r = '') => page.goto(`${base}/report.html?at=${t}${r && `#${r}`}`).then(() => has(page, '#status', 'Live'));
+  const cards = async (sel = '#room') => (await page.locator(`${sel} .catcard h3`).allInnerTexts()).map((x) => x.split('Rolls')[0].trim()), shot = (f, x = page) => process.env.SHOTS && x.screenshot({ path: `${process.env.SHOTS}/${f}.png` });
+  // One of the rooms has all four categories, the other only the afternoon exam
+  await at('09:00'); await has(page, '#rooms [aria-pressed=true]', '10:00 AM Primary, Secondary'); assert.equal(await page.locator('#rooms .roomgrid').first().locator('.roombtn').count(), 2, 'own rooms always show'); assert.equal((await page.locator(`#rooms [href="#${four}"] .marks`).innerText()).replace(/\s/g, ''), 'PS'); await shot('one-exam-list');
+  await page.click(`#rooms [href="#${four}"]`); await has(page, '#room h2', 'Room'); assert.deepEqual(await cards(), ['Primary', 'Secondary']); await shot('one-exam-room');
+  // The other exam is one tap away, and a number typed just before the tap is kept
+  await field(page, 'Primary Sent').click(); await page.keyboard.type('33'); await page.click('#room [data-exam="14:00"]'); await field(page, 'Junior Sent').waitFor(); assert.deepEqual(await cards(), ['Junior', 'Higher Secondary']); await v.stored(four, '"v":33');
+  await page.click('#room .exams .link'); await field(page, 'Primary Sent').waitFor(); assert.equal(await field(page, 'Primary Sent').inputValue(), '33');
+  await at('14:01', four); await field(page, 'Junior Sent').waitFor(); assert.deepEqual(await cards(), ['Junior', 'Higher Secondary']);
+  // Two different counts in the other exam are never hidden
+  await put(`events/${event}/counts/${four}`, { json: JSON.stringify({ f: { 'P.present': { h: [{ id: 'a1', v: 30, by: 'A', at: 1 }, { id: 'b1', v: 31, by: 'B', at: 2 }], s: [] } }, n: {} }), by: 'A', at: serverTimestamp() }); await has(page, '#room .clash', 'Two different counts'); assert.deepEqual(await cards(), ['Primary', 'Junior', 'Higher Secondary']);
+  const c = await who('control'); await c.page.goto(`${base}/admin.html?at=10:10#${late}`); await has(c.page, '#workroom .banner', 'No category sits in this room in this exam'); await c.page.click('#workroom [data-exam=all]'); await field(c.page, 'Higher Secondary Sent').waitFor(); await c.page.click('#workroom [data-close]');
+  await c.page.click('#workrooms .exams .link'); await has(c.page, '#workrooms [aria-pressed=true]', '10:00 AM'); assert.equal(await c.page.locator(`#workrooms [href="#${late}"]`).count(), 0); await c.page.click(`#workrooms [href="#${four}"]`); await field(c.page, 'Secondary Sent').waitFor(); await shot('one-exam-control', c.page);
 });
 await browser.close(); await env.cleanup(); server.close();
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');

@@ -1,5 +1,6 @@
 // What stays on the phone: every case here once lost, hid or misplaced something.
 // Run with: npm run test:offline
+import { wholeDay } from './whole-day.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
@@ -34,6 +35,7 @@ let failed = 0, n = 0;
 async function test(name, f) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), who = `P${++n}`;
   await ctx.addInitScript(() => localStorage.setItem('bdmo.emulator', '1'));
+  await wholeDay(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000); page.on('dialog', (d) => d.accept());
   const rooms = [[203, 206], [207, 210], [211, 302], [303, 305], [306, 308], [309, 401], [402, 403]][n - 1].map((x) => `s-${x}`);

@@ -19,7 +19,7 @@ const drawApprovals = approvals($('#approve'), store);
 const drawHelp = helpDesk($('#help'), store);
 // The volunteer's part, for people who do both jobs.
 const work = roomEditor($('#workroom'), store, { control: true });
-const drawWorkRooms = roomPicker($('#workrooms'), store, { exams: true });
+const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
@@ -34,7 +34,7 @@ let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
 editor.onClose = () => dialog.close();
 dialog.addEventListener('cancel', saveTyped); // Escape, or Back on a phone
-dialog.addEventListener('close', () => editor.open(null));
+dialog.addEventListener('close', () => { editor.open(null); draw(); }); // the exam may have been changed in the room
 
 // ----- my room -----
 function myRoom() {
@@ -63,7 +63,7 @@ const ago = (n) => (n < 1 ? 'just now' : n < 60 ? `${n} min ago` : `${Math.floor
 function lateCard() {
   if (store.frozen) return '';
   return reminders(store.setup, store.counts, store.setup.rooms.map((r) => r.id), examNow(store.setup), 35).filter((x) => x.kind === 'count').map((x) =>
-    `<div class="banner warn"><p><b>Not counted yet, ${clock(x.start, 'en')} exam: ${x.rooms.length} ${x.rooms.length === 1 ? 'room' : 'rooms'}</b></p><div class="row">${x.rooms.map((r) => `<button class="link" data-open="${esc(r.id)}">${esc(r.name)}${store.holder(r.id) ? `, ${esc(store.holder(r.id).name)}` : ''}</button>`).join('')}</div></div>`).join('');
+    `<div class="banner warn"><p><b>Not counted yet, ${clock(x.start, 'en')} exam: ${x.rooms.length} ${x.rooms.length === 1 ? 'room' : 'rooms'}</b></p><div class="row">${x.rooms.map((r) => `<button class="link" data-for="${x.start}" data-open="${esc(r.id)}">${esc(r.name)}${store.holder(r.id) ? `, ${esc(store.holder(r.id).name)}` : ''}</button>`).join('')}</div></div>`).join('');
 }
 function teamCard(rooms, shown) {
   if (!store.configured || store.peopleState === 'off') return '';
@@ -310,7 +310,7 @@ document.querySelector('main').addEventListener('click', async (e) => {
   if (d.tab) { tab = d.tab; results = []; sent = gave = ''; planMessage = null; draw(); }
   else if (d.printExam) { printExam = d.printExam; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }
-  else if (d.open !== undefined) { editor.open(d.open); dialog.showModal(); }
+  else if (d.open !== undefined) { if (d.for) chooseExam(store, d.for); editor.open(d.open); dialog.showModal(); }
   else if (d.pick) store.setValue(d.room, d.pick, d.v === '' ? null : +d.v, d.seen.split(' '));
   else if (d.del) { draft.rooms.splice(+d.del, 1); dirty = true; draw(); }
   else if (d.do) { await actions[d.do](); draw(); }
