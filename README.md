@@ -130,6 +130,17 @@ After an exam, volunteers bring each room's answer scripts to the control room. 
 - **Handover list** under **Print & files** prints the result for signing. The master CSV and room sheets include it too.
 - Extra questions are not counted again. The volunteer's **Returned** is enough.
 
+## Script checking
+
+**Script checking** in the control room follows one category at a time. Only the control room and superadmins have it.
+
+1. **First check:** sort the scripts into 9 stacks by mark, 0 to 8, and type each stack. The total should equal the scripts received in Handover. A button puts 0 in the empty boxes.
+2. **Second check:** set the cutmark. If a script's mark was corrected, **Move** takes it from one mark to another. The first numbers are kept.
+3. **Rough check:** type the stacks again, with how many scripts have an up arrow and how many have a down arrow. Arrows never change a mark. The total should equal the scripts sent to the second check.
+4. **Winners:** a table shows how many students each mark includes, then add usernames as Champion, 1st Runner-up, 2nd Runner-up or Honorable Mention.
+
+It works offline and joins like the counts. **Winners stay closed until the newest `firestore.rules` are published**, because older rules let volunteers read every count. **Send file** leaves out script checking. **Save file** and the superadmin's backups keep everything, so do not give those to volunteers. Locking the counts also locks script checking.
+
 ## Which exam
 On exam day **Live counts**, **Assign rooms** and **Room report** show only the rooms and categories of the last exam that has started. The buttons at the top choose another exam or the whole day. A choice made by hand lasts until the next exam starts. On any other day it shows the whole day. Conflicts of every exam are always shown. A search in Assign rooms or Room report looks at every room.
 

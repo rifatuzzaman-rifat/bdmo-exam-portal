@@ -58,6 +58,11 @@ service cloud.firestore {
         && request.resource.data.volunteer != request.resource.data.control;
     }
 
+    // Nothing is stored here. The control room page asks for it to learn that these rules keep winners private.
+    match /private/marking {
+      allow get: if control();
+    }
+
     // A person who was removed stays out until a superadmin lets them back in.
     match /members/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
@@ -108,7 +113,9 @@ service cloud.firestore {
         let p = /databases/$(database)/documents/assign/$(roomId);
         return exists(p) && get(p).data.uid == request.auth.uid;
       }
-      allow read: if staff();
+      // Script checking is for the control room and superadmins, above all the winners' names.
+      allow get: if control() || (staff() && !roomId.matches('.*~(marks|prizes)'));
+      allow list: if control();
       allow create, update: if staff() && (control() || assignedToMe()) && state('frozen', '') != eventId
         && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
         && request.resource.data.json is string && request.resource.data.json.size() < 200000;

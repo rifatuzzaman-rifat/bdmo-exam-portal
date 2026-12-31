@@ -6,9 +6,10 @@ import { approvals } from './approve.js';
 import { assignDesk } from './assign.js';
 import { examShown, examChips, chooseExam, catsOf } from './exams.js';
 import { checkIn } from './check-in.js';
+import { markingDesk } from './marking.js';
 import { superDesk } from './super.js';
 import { appear } from './motion.js';
-import { finalPage, roomSheets, summaryPages, checkPages, printPages } from './print.js';
+import { finalPage, roomSheets, summaryPages, checkPages, marksPage, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
@@ -22,6 +23,7 @@ const drawWorkRooms = roomPicker($('#workrooms'), store, { exams: true });
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
+const marks = markingDesk($('#marks'), store);
 const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { saveTyped(); if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
@@ -220,7 +222,7 @@ function drawFiles() {
     <div class="card"><h2>Final report</h2><p class="quiet">Attendance by category, papers and scripts that do not match, and help requests. It says "not final" until everything is counted. The printed page also has the notes from the rooms, so read them before you share it.</p>
       <div class="row"><button class="primary" data-do="p-final">Print or save as PDF</button><button data-do="sendreport">Send as a message</button></div>${sent ? `<p class="banner">${esc(sent)}</p>` : ''}</div>
     <div class="card"><h2>Spreadsheet</h2><div class="row"><button data-do="csv">Save master CSV</button></div></div>
-    <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled.</p>
+    <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled. <b>Send file</b> leaves out script checking. <b>Save file</b> keeps everything, also the winners, so do not give that one to volunteers.</p>
       <div class="row"><button data-do="share">Send file</button><button data-do="save">Save file</button><label class="button">Open files<input type="file" multiple data-import hidden></label></div>
       ${results.map((r) => `<p class="banner ${r.ok ? '' : 'bad'}">${esc(r.text)}</p>`).join('')}</div>
     <div class="card"><h2>Student page</h2><p class="quiet">This file holds rooms, rolls and times only. Students see it from GitHub if the published plan cannot be reached, or if it is newer.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>`);
@@ -236,12 +238,12 @@ const draw = redraw(() => {
   if (tab !== 'super' || !boss) desk.stop();
   $('#tabs').hidden = !named;
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
-  for (const k of ['live', 'assign', 'work', 'check', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
+  for (const k of ['live', 'assign', 'work', 'check', 'marks', 'plan', 'files', 'super']) $(`#${k}`).hidden = !named || k !== tab;
   drawApprovals();
   if (!named) { $('#help').hidden = true; desk.stop(); dialog.close(); $('dialog#ask').close(); store.work(null); return; }
   drawHelp();
   store.work(myRoom());
-  ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
+  ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, marks: marks.draw, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
   const now = `${tab} ${tab === 'work' ? work.id || '' : ''}`;
   if (view && view !== now) appear($(`#${tab}`)); // a new tab or room, not a redraw
   view = now;
@@ -281,6 +283,8 @@ const actions = {
   'p-final': () => printPages(finalPage(store.setup, store.counts, store.help, store.configured && store.helpState === 'on')),
   async sendreport() { sent = await shareText(reportText(store.setup, store.counts, store.help)); },
   'p-check': () => printPages(checkPages(store.setup, store.counts, printCats())),
+  'p-marks': () => printPages(marksPage(store.setup, store.counts, marks.cat)),
+  'p-prizes': () => printPages(marksPage(store.setup, store.counts, marks.cat, true)),
   'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true, cats: printCats() })),
   'p-all': () => printPages(roomSheets(store.setup, store.counts, null, undefined, printCats())),
   'p-blank': () => printPages(roomSheets(store.setup, {}, null, undefined, printCats())),

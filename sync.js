@@ -1,7 +1,7 @@
 // Keeps this device's copy, and syncs it with Firestore when it can.
 // Every change is written to the device first. A room is "unsent" while the
 // device holds anything the server's last known copy does not.
-import { cleanSetup, mergeRoom, mergeCounts, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp, cleanState, NO_STATE, countChanges, planChanges, logText, restoreEdits, publicPlan } from './core.js';
+import { cleanSetup, mergeRoom, mergeCounts, packRoom, emptyRoom, readBundle, makeBundle, conflictsIn, setReg, uid, cleanHelp, cleanState, NO_STATE, countChanges, planChanges, logText, restoreEdits, publicPlan, isMarking, CAT_NAME } from './core.js';
 import { firebaseConfig as realConfig } from './config.js';
 import { getPlan, liveUrl, testing } from './plan.js';
 
@@ -324,6 +324,18 @@ export function createStore({ page }) {
       notify();
     }, () => { stopVolunteers = null; volunteers = []; });
   }
+  // Winners are private. Rules published before script checking existed let volunteers read every count,
+  // so the page asks for something only the new rules allow, and keeps the winners closed until then.
+  let marksRules = load('bdmo.marksRules', 'unknown'), marksRetry = 0;
+  async function checkMarksRules() {
+    if (page !== 'control' || marksRules === 'new' || Date.now() < marksRetry) return;
+    marksRetry = Date.now() + 60000;
+    const now = await fb.runTransaction(db, (t) => t.get(fb.doc(db, 'private', 'marking'))).then(() => 'new', (e) => (denied(e) ? 'old' : null));
+    if (!now || now === marksRules || (now === 'old' && !(await mayRead()))) return;
+    marksRules = now;
+    save('bdmo.marksRules', now);
+    notify();
+  }
   function listenWaiting() {
     if (page !== 'control') return;
     stopWaiting?.();
@@ -351,6 +363,7 @@ export function createStore({ page }) {
     listenPeople();
     listenHelp();
     listenWaiting();
+    checkMarksRules();
     beat();
     pushSetup();
     pushSoon(0);
@@ -524,7 +537,7 @@ export function createStore({ page }) {
     pushing = false;
     if (again) { again = false; pushSoon(); }
   }
-  const roomLabel = (id) => { const hand = id.endsWith('~in'), base = hand ? id.slice(0, -3) : id; return `${setup.rooms.find((r) => r.id === base)?.name || base}${hand ? ', handover' : ''}`; };
+  const roomLabel = (id) => { if (isMarking(id)) return `${CAT_NAME[id.split('~')[0]] || id} script checking`; const hand = id.endsWith('~in'), base = hand ? id.slice(0, -3) : id; return `${setup.rooms.find((r) => r.id === base)?.name || base}${hand ? ', handover' : ''}`; };
   const cleanJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
   let checkAt = 0, deskAt = 0;
@@ -541,6 +554,7 @@ export function createStore({ page }) {
     // One failed save must not leave "Offline" on the screen while everything else arrives.
     if (status === 'offline' && !problem && stopSetup && Date.now() > checkAt) { checkAt = Date.now() + 30000; mayRead().then((yes) => { if (yes && status === 'offline' && !problem && navigator.onLine) setStatus('live'); }); }
     if (page === 'control' && Date.now() > deskAt) { deskAt = Date.now() + 60000; if (!stopWaiting) listenWaiting(); if (!stopVolunteers && stopAssign) listenAssign(); }
+    checkMarksRules();
     if (!stopLocks && Date.now() > locksRetry) listenLocks();
     if (!stopAssign && Date.now() > assignRetry) listenAssign();
     listenMine();
@@ -739,6 +753,8 @@ export function createStore({ page }) {
         throw explain(e);
       }
     },
+    get marksRules() { return marksRules; },
+    get marksPrivate() { return !config || marksRules === 'new'; },
     get frozen() { return isFrozen(eventId()); },
     get planLocked() { return !!who().role && !canPlan(); },
     get planRefused() { return planRefused; },
@@ -867,7 +883,7 @@ export function createStore({ page }) {
       pushSoon();
     },
     saveSetup, settleSetup, loadSitePlan,
-    exportText: () => makeBundle(setup, counts(), who().name || ''),
+    exportText: (all = page === 'control') => makeBundle(setup, all ? counts() : Object.fromEntries(Object.entries(counts()).filter(([id]) => !isMarking(id))), who().name || ''),
     importText(text) {
       const b = readBundle(text);
       const otherEvent = b.setup.event.id !== eventId();
@@ -882,6 +898,7 @@ export function createStore({ page }) {
       const before = countConflicts();
       let changed = 0;
       for (const [id, r] of Object.entries(b.counts)) {
+        if (page !== 'control' && isMarking(id)) continue;
         const was = packRoom(this.room(id));
         putRoom(eventId(), id, r);
         if (packRoom(this.room(id)) !== was) changed++;

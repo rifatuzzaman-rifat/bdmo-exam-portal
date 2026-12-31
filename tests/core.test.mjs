@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as C from '../core.js';
 import { readFileSync } from 'node:fs';
 import * as c from '../core.js';
 import { version } from '../tools/stamp.mjs';
@@ -175,4 +176,25 @@ test('rolls and rooms are found however they are written', () => {
   assert.deepEqual(c.parseRoll('114 462'), { cat: null, roll: 114462 }); assert.deepEqual(c.parseRoll('HS ১১৪,৪৬২'), { cat: 'HS', roll: 114462 });
   for (const q of ['s401', '৪০১', 'S-401', 's 401', '4th fl', '']) assert.ok(c.finds(['S 401', '4th Floor'], q), q);
   assert.ok(!c.finds(['S 401', '4th Floor'], '14')); assert.ok(!c.finds(['S 401', '4th Floor'], '402'));
+});
+
+test('script checking: stacks, corrected marks, arrows and winners', () => {
+  const setup = C.cleanSetup({ event: { id: 'e', name: 'E' }, rooms: [{ id: 'a', name: 'A', cats: { J: { rolls: [[1, 30]] } } }, { id: 'b', name: 'B', cats: { J: { rolls: [[31, 60]] } } }], times: {} });
+  const counts = {}, put = (id, key, v) => { counts[id] = C.mergeRoom(counts[id], { f: { [key]: C.setReg(counts[id]?.f[key], v, 'Me') }, n: {} }); }, m = () => C.marking(setup, counts, 'J');
+  assert.equal(m().state, 'none'); assert.equal(m().received, null);
+  put('a~in', 'J.scripts', 20); assert.deepEqual([m().received, m().waiting], [20, 1]); put('b~in', 'J.scripts', 25);
+  [10, 12, 8, 6, 4, 2, 1, 2].forEach((v, i) => put('J~marks', `J.a${i}`, v));
+  assert.equal(m().firstTotal, null); put('J~marks', 'J.a8', 0); assert.equal(m().firstTotal, m().received);
+  assert.equal(m().sent, null); put('J~marks', 'J.cut', 4); assert.equal(m().sent, 9);
+  put('J~marks', 'J.b3', 5); assert.notEqual(m().secondTotal, m().firstTotal); put('J~marks', 'J.b4', 5); assert.equal(m().secondTotal, 45); assert.equal(m().sent, 10); assert.equal(m().first[3], 6);
+  put('J~marks', 'J.c4', 5); put('J~marks', 'J.c5', 2); put('J~marks', 'J.c6', 1); assert.equal(m().finalTotal, null); put('J~marks', 'J.c7', 2); put('J~marks', 'J.c8', 0); assert.equal(m().finalTotal, 10);
+  put('J~marks', 'J.u4', 1); put('J~marks', 'J.d4', 2); put('J~marks', 'J.d7', 1);
+  assert.deepEqual(m().ranks.map((r) => `${r.mark}${C.ARROWS[r.arrow]} ${r.n} ${r.sum}`), ['7 1 1', '7↓ 1 2', '6 1 3', '5 2 5', '4↑ 1 6', '4 2 8', '4↓ 2 10']);
+  put('J~prizes', 'J.wx1', C.winnerText({ place: '2', mark: 6, arrow: '-', name: 'a:b' })); put('J~prizes', 'J.wx2', C.winnerText({ place: '1', mark: '7', arrow: 'd', name: 'zed' })); put('J~prizes', 'J.wx3', C.winnerText({ place: '1', mark: '7', arrow: '-', name: 'x'.repeat(50) }));
+  assert.deepEqual(m().winners.map((w) => w.name), ['x'.repeat(50), 'zed', 'a:b']); assert.equal(m().state, 'done');
+  put('J~prizes', 'J.wx2', null); assert.equal(m().winners.length, 2);
+  // Marks are not rooms, and the log says them in words
+  assert.deepEqual(C.allRooms(setup, counts).map((r) => r.id), ['a', 'b']); assert.equal(C.summarize(setup, counts).conflicts, 0);
+  const said = C.countChanges(null, counts['J~marks'], 'Me').join('\n') + C.countChanges(null, counts['J~prizes'], 'Me').join('\n');
+  assert.match(said, /Junior mark 4 with an up arrow: blank → 1/); assert.match(said, /Junior Cutmark: blank → 4/); assert.match(said, /winner: blank → 1st Runner-up, a:b, 6/); assert.doesNotMatch(said, /undefined/);
 });

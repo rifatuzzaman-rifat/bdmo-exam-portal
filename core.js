@@ -68,11 +68,13 @@ export const isConflict = (reg) => new Set((reg?.h || []).map((x) => x.v)).size 
 
 export const emptyRoom = () => ({ f: {}, n: {} });
 // scripts and who brought them belong to the control room's own count, see checkId below.
-const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|scripts|scriptsBy)$/;
+// The last line is for script checking, see marksId below.
+const FIELD_KEY = /^(P|J|S|HS)\.(seats|sent|returned|present|scripts|scriptsBy|cut|[abcud][0-8]|w[a-z0-9]{1,24})$/;
+const TEXT_KEY = /\.(scriptsBy|w[a-z0-9]+)$/;
 
 export function cleanRoom(r) {
   const out = emptyRoom();
-  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k], k.endsWith('By')), null);
+  for (const k of Object.keys(r?.f || {}).sort()) if (FIELD_KEY.test(k)) out.f[k] = mergeReg(cleanReg(r.f[k], TEXT_KEY.test(k)), null);
   for (const id of Object.keys(r?.n || {}).sort()) {
     const x = r.n[id];
     if (ID.test(id) && x) out.n[id] = { by: cleanStr(x.by, 60), at: Number.isFinite(x.at) ? x.at : 0, t: cleanStr(x.t, 500) };
@@ -135,7 +137,7 @@ export function calcRow(setupCat, room, cat) {
 export function allRooms(setup, counts) {
   const planned = setup?.rooms || [];
   const known = new Set(planned.map((r) => r.id));
-  const used = Object.keys(counts || {}).filter((id) => (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
+  const used = Object.keys(counts || {}).filter((id) => !isMarking(id) && (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
   const extra = [...new Set(used.map(baseId))].filter((id) => !known.has(id)).sort()
     .map((id) => ({ id, name: id, where: 'Not in the seat plan', cats: {}, unplanned: true }));
   return [...planned, ...extra];
@@ -176,6 +178,43 @@ export function checkIns(setup, counts) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Script checking. Each category has two entries among the counts: one for the numbers of scripts with each
+// mark, and one for the winners, which volunteers may not read. Fields: a0 to a8 after the first check, b0 to
+// b8 after the second (only what changed), c0 to c8 after the rough check, u and d the scripts with an up or
+// down arrow, cut the cutmark, and w... one winner each.
+export const MARKS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+export const PLACES = { 1: 'Champion', 2: '1st Runner-up', 3: '2nd Runner-up', H: 'Honorable Mention' };
+export const ARROWS = { u: '↑', d: '↓', '-': '' };
+export const marksId = (cat) => `${cat}~marks`;
+export const prizesId = (cat) => `${cat}~prizes`;
+export const isMarking = (id) => /~(marks|prizes)$/.test(id);
+// A winner is one short text, such as "14u:username": place, mark and arrow, then the name.
+export const winnerText = ({ place, mark, arrow, name }) => `${place}${mark === '' || mark === null ? '-' : mark}${arrow}:${name}`;
+export function readWinner(text) {
+  const m = /^([123H])([0-8-])([ud-]):(.+)$/.exec(text || '');
+  return m && { place: m[1], mark: m[2] === '-' ? null : +m[2], arrow: m[3], name: m[4] };
+}
+const addUp = (list) => (list.some((v) => v === null) ? null : list.reduce((a, b) => a + b, 0));
+export function marking(setup, counts, cat) {
+  const f = counts?.[marksId(cat)]?.f || {}, all = (k) => MARKS.map((i) => regValue(f[`${cat}.${k}${i}`]));
+  const units = checkIns(setup, counts).flatMap((u) => u.rows.filter((r) => r.cat === cat)), got = units.filter((r) => r.got !== null);
+  const first = all('a'), second = all('b').map((v, i) => v ?? first[i]), final = all('c'), up = all('u'), down = all('d'), cut = regValue(f[`${cat}.cut`]);
+  const firstTotal = addUp(first), from = MARKS.filter((i) => cut !== null && i >= cut), sent = cut === null || firstTotal === null ? null : addUp(from.map((i) => second[i]));
+  const finalTotal = sent === null || from.some((i) => final[i] === null) ? null : final.reduce((a, v) => a + (v || 0), 0);
+  let sum = 0;
+  const ranks = finalTotal === null ? [] : [...MARKS].reverse().flatMap((mark) => [['u', up[mark] || 0], ['-', Math.max(0, (final[mark] || 0) - (up[mark] || 0) - (down[mark] || 0))], ['d', down[mark] || 0]]
+    .filter(([, n]) => n).map(([arrow, n]) => ({ mark, arrow, n, sum: sum += n })));
+  const w = counts?.[prizesId(cat)]?.f || {}, at = (x) => ({ 1: 0, 2: 1, 3: 2, H: 3 })[x.place], arrowAt = { u: 0, '-': 1, d: 2 };
+  const winners = Object.keys(w).map((k) => ({ key: k.split('.')[1], ...readWinner(regValue(w[k])) })).filter((x) => x.place)
+    .sort((x, y) => at(x) - at(y) || (y.mark ?? -1) - (x.mark ?? -1) || arrowAt[x.arrow] - arrowAt[y.arrow] || cmp(x.name, y.name));
+  return {
+    cat, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
+    first, firstTotal, second, secondTotal: addUp(second), cut, sent, final, finalTotal, up, down, ranks, winners,
+    state: winners.length ? 'done' : finalTotal !== null ? 'winners' : final.some((v) => v !== null) ? 'rough' : sent !== null ? 'second' : first.some((v) => v !== null) ? 'first' : 'none',
+  };
 }
 
 // With "cats", only the rooms and categories of one exam.
@@ -584,12 +623,14 @@ export function cleanState(x) {
   };
 }
 const LOG_NAME = { ...FIELD_NAME, scripts: 'Answer scripts', scriptsBy: 'Brought by' };
-const said = (v) => v ?? 'blank';
+const STEP = { a: 'after the first check', b: 'after the second check', c: 'after the rough check', u: 'with an up arrow', d: 'with a down arrow' };
+const logName = (f) => LOG_NAME[f] || (f === 'cut' ? 'Cutmark' : f[0] === 'w' ? 'winner' : `mark ${f[1]} ${STEP[f[0]]}`);
+const said = (v) => { const w = typeof v === 'string' && readWinner(v); return w ? `${PLACES[w.place]}, ${w.name}${w.mark === null ? '' : `, ${w.mark}${ARROWS[w.arrow]}`}` : v ?? 'blank'; };
 // What a person would say changed between two copies of a room, with the old and new values.
 export function countChanges(before, after, name) {
   const out = [], sign = (by) => (by && by !== name ? ` (${by})` : '');
   for (const key of Object.keys(after?.f || {})) {
-    const a = before?.f?.[key], b = after.f[key], [cat, f] = key.split('.'), label = `${CAT_NAME[cat]} ${LOG_NAME[f]}`;
+    const a = before?.f?.[key], b = after.f[key], [cat, f] = key.split('.'), label = `${CAT_NAME[cat]} ${logName(f)}`;
     if (isConflict(b)) {
       if (!isConflict(a) || a.h.length !== b.h.length) out.push(`${label}: two different numbers, ${b.h.map((h) => `${said(h.v)} (${h.by})`).join(' and ')}`);
     } else if (isConflict(a)) out.push(`${label}: ${a.h.map((h) => said(h.v)).join(' or ')} settled as ${said(regValue(b))}${sign(latest(b)?.by)}`);
