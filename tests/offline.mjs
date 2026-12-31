@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((q, r) => {
-  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p);
+  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p === '/data.json' ? 'tests/plan-test.json' : p); // the tests have their own seat plan
   if (p === '/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end('export const firebaseConfig = null;'); } // never touch the real project
   if (!existsSync(f)) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'content-type': types[extname(f)] || 'text/plain' }); r.end(readFileSync(f));
@@ -22,7 +22,7 @@ await env.clearFirestore();
 const put = (path, v) => env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), path), v));
 const setRules = (t) => fetch('http://127.0.0.1:8080/emulator/v1/projects/demo-bdmo:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: t }] } }) });
 await put('private/codes', { volunteer: 'vol-code-2027', control: 'ctl-code-2027' });
-const event = JSON.parse(readFileSync('data.json')).event.id;
+const event = JSON.parse(readFileSync('tests/plan-test.json')).event.id;
 const count = (room, key, v) => put(`events/${event}/counts/${room}`, { json: JSON.stringify({ f: { [key]: { h: [{ id: `x${v}`, v, by: 'Control', at: Date.now() }], s: [] } }, n: {} }), by: 'Control', at: serverTimestamp() });
 
 const browser = await chromium.launch();
@@ -66,7 +66,7 @@ await test('a full phone keeps warning, still works, and saves when there is roo
   await page.evaluate(() => window.room()); await stored(r, '"v":31'); await page.locator('#alerts', { hasText: 'cannot save' }).waitFor({ state: 'detached' });
 });
 await test('an old file cannot take a connected phone back to another event', async ({ page, rooms: [r], open }) => {
-  await put('portal/current', { json: JSON.stringify({ ...JSON.parse(readFileSync('data.json')), rev: 1 }), rev: 1, at: serverTimestamp() }); await page.reload(); await has(page, '#status', 'Live'); await pause(500);
+  await put('portal/current', { json: JSON.stringify({ ...JSON.parse(readFileSync('tests/plan-test.json')), rev: 1 }), rev: 1, at: serverTimestamp() }); await page.reload(); await has(page, '#status', 'Live'); await pause(500);
   const plan = await page.evaluate(() => JSON.parse(localStorage.getItem('bdmo.setup.volunteer') || localStorage.getItem('bdmo.setup')));
   await page.setInputFiles('[data-import]', { name: 'old.txt', mimeType: 'text/plain', buffer: Buffer.from(JSON.stringify({ kind: 'bdmo-portal', v: 1, by: 'Old', at: 1, setup: { ...plan, event: { ...plan.event, id: 'old-event', name: 'Old event' }, rooms: [] }, counts: {} })) });
   await has(page, '#files .banner', 'not the current event'); await has(page, '#rooms .roombtn', r.slice(2));
