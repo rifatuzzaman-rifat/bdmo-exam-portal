@@ -148,7 +148,7 @@ function drawPlan() {
       }).join('')}</tbody></table></div><button data-do="addroom">Add a room</button></div>
     ${planMessage ? `<div class="banner ${planMessage.ok ? 'good' : 'bad'}">${planMessage.lines.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
     ${locked ? '' : `<div class="row savebar"><button class="primary" data-do="saveplan" ${sendingPlan ? 'aria-busy="true"' : ''}>Save plan${!store.configured ? '' : boss && wasPublished ? ' and send to volunteers and students' : ' and send to volunteers'}</button>${dirty ? '<button data-do="undo">Undo changes</button>' : ''}</div>
-    <div class="card"><h2>Start fresh counts</h2><p>Use this after a rehearsal or for the next regional. It keeps the rooms above, saves a backup file of the current counts, and starts everyone from zero.</p>
+    <div class="card"><h2>Start fresh counts</h2><p>Use this after a rehearsal or for the next regional. The seat plan above does not change. It saves a backup file of the current counts, and starts everyone from zero.</p>
       <button data-do="fresh">Start fresh</button></div>`}`);
   if (locked) freeze($('#plan'), true, 'input, button:not([data-do=datajson], [data-do=csvsample])');
 }
@@ -271,7 +271,9 @@ const actions = {
   undo() { dirty = false; draft = freshDraft(); planMessage = null; },
   saveplan: () => savePlan(),
   async fresh() {
-    if (!confirm('Save a backup and start everyone from zero? Current counts will leave every screen.')) return;
+    // Only the counts start again. Changes typed in the plan but not saved must not slip in with them.
+    if (dirty) { planMessage = { ok: false, lines: ['The seat plan has changes that are not saved. Press Save plan or Undo changes first, then Start fresh.'] }; return; }
+    if (!confirm('Save a backup and start everyone from zero? Current counts will leave every screen. The seat plan and the assigned rooms stay the same.')) return;
     saveBackup(store);
     const base = roomIdFor(draft.event.name).replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '').slice(0, 40) || 'event';
     // The old counts stay under the old event, so category locks do not apply to the new one.

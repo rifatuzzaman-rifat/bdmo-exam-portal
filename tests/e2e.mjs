@@ -251,6 +251,8 @@ try {
   step('answer scripts are counted in the control room and compared with Present');
 
   // Fresh start
+  // Plan changes that are typed but not saved never go along with a fresh start
+  const venue = await field(c.page, 'Venue').inputValue(); await field(c.page, 'Venue').fill('Not saved'); await c.page.click('[data-do=fresh]'); await has(c.page, '#plan .banner.bad', 'changes that are not saved'); await c.page.click('[data-do=undo]'); await c.page.waitForFunction((v) => document.querySelector('[data-path="event.venue"]').value === v, venue);
   const [backup] = await Promise.all([c.page.waitForEvent('download'), c.page.click('[data-do=fresh]')]);
   assert.ok(JSON.parse(readFileSync(await backup.path(), 'utf8')).counts['s-401']);
   await a.page.waitForFunction(() => document.querySelector('[aria-label="Primary Present"]')?.value === '');
