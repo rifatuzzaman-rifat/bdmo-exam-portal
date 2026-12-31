@@ -3,39 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
-<title>BdMO seat helper</title>
-<meta name="theme-color" content="#006cce">
-<meta name="description" content="Volunteers type a roll number and see the room for the session that sits next.">
+<meta http-equiv="refresh" content="0; url=seat.html">
+<title>BdMO seat finder</title>
+<meta name="robots" content="noindex">
 <link rel="icon" href="icon-192.png" type="image/png">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="preload" href="fonts/anek-bengali.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css">
-<link rel="modulepreload" href="core.js">
-<link rel="modulepreload" href="plan.js">
-<link rel="modulepreload" href="config.js">
-<link rel="modulepreload" href="motion.js">
 </head>
-<body class="helper">
-<header class="bar">
-  <div class="brand"><a href="index.html"><img src="logo-mark.png" alt="Bangladesh Mathematical Olympiad" height="48"></a><b data-t="title">আসন সহায়ক</b></div>
-  <button id="lang" class="ghost" type="button" lang="en">English</button>
-</header>
-<main>
-  <section id="now" class="now"><div class="skel"></div><div class="turns"><div class="skel"></div><div class="skel"></div></div></section>
-  <form id="find" autocomplete="off">
-    <label for="roll" data-t="roll">পরীক্ষার্থীর রোল নম্বর</label>
-    <div class="ask"><input id="roll" inputmode="numeric" maxlength="16" enterkeyhint="search"><button type="button" id="next" class="primary" data-t="next">পরের জন</button></div>
-  </form>
-  <section id="result" aria-live="polite"></section>
-</main>
-<footer class="site"><div class="foot">
-  <img class="slogan" src="slogan.webp" alt="গণিত হোক আনন্দের, বাংলাদেশ গণিত অলিম্পিয়াড ২০২৭" width="720" height="242">
-  <div class="credit"><img src="logo-mark.png" alt="" width="41" height="60"><p><small data-t="by">তৈরি করেছে</small><b data-t="team">বিডিএমও একাডেমিক টিম</b></p></div>
-  <nav><a href="index.html" data-t="home">প্রথম পাতা</a> <a href="report.html" data-t="report">রুমের হিসাব</a> <a href="seat.html" data-t="student">পরীক্ষার্থীদের পাতা</a> <a href="https://matholympiad.org.bd">matholympiad.org.bd</a></nav>
-  <p id="offline"></p>
-</div></footer>
-<script type="module" src="help.js"></script>
-</body>
+<body><p><a href="seat.html">আমার রুম খুঁজি / Find my room</a></p></body>
 </html>

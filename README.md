@@ -5,8 +5,8 @@ A website for exam day. The main address opens a landing page that links to the 
 | Page | Who uses it | What it does |
 |---|---|---|
 | `index.html` | Everyone | Landing page with links to the other three. |
-| `seat.html` | Students | Category and roll number give the room, time and venue. Bangla first, with an English switch. |
-| `help.html` | Volunteers at the gate | Type a roll, see the room. The clock and the exam times choose the categories. `help.html?at=13:30` shows how it behaves at that time, for training. |
+| `seat.html` | Students, and volunteers at the gate | The username (roll number) gives the room, time and venue. The category is found by itself when the student information is online. Otherwise the person is asked for it. Bangla first, with an English switch. |
+| `help.html` | Old links | The seat helper was here. It now opens the student page. |
 | `report.html` | Volunteers | Seats, Sent, Returned and Present for each room, with notes. |
 | `admin.html` | Control room | Everything a volunteer can do, plus live counts, conflicts, seat plan, printing, CSV and backup files. |
 
@@ -66,7 +66,7 @@ What it does: change codes, remove people, lock the seat plan, lock and reopen c
 If a superadmin cannot sign in on the day: people who are already approved are not affected, and the control room can approve others. If nobody is approved yet, open the person's document under `members` in Firestore and set `state` to `approved`. To undo a lock by hand, open `portal/state` in Firestore and set `planLocked` to false or `frozen` to an empty string.
 
 ## Signing in and approval
-The room report and the control room show nothing until a person is let in. The student page, seat helper and home page stay open to everyone.
+The room report and the control room show nothing until a person is let in. The student page and home page stay open to everyone.
 
 1. The person types their name and the right code. A wrong code only shows an error.
 2. Their screen says **Waiting for approval** with a short number.
@@ -170,12 +170,12 @@ The page must be open. A locked phone shows the reminder when the page is opened
 **Print & files > Final report** has attendance by category, papers and scripts that do not match, and help requests. It says NOT FINAL until everything is counted. **Send as a message** makes a short text for a chat. The room notes are only on the printed page.
 
 ## Who is working
-The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Seat helper phones are not listed, because that page has no sign-in.
+The control room sees each volunteer's name, the room they have open, and when their phone was last seen. Phones report when they open or leave a room and every five minutes, so "last seen" can lag by a few minutes. Phones on the student page are not listed, because that page has no sign-in.
 
 This needs the rules in `firestore.rules` to be published. With older rules, everything else works as before.
 
 ## The control room can do a volunteer's work
-People who do both jobs need only `admin.html` and the control room code. The **Room report** tab has everything a volunteer has: choose a room, enter counts, add notes, ask for help, print the room sheet and open the seat helper. They appear in **Who is working** while they have a room open.
+People who do both jobs need only `admin.html` and the control room code. The **Room report** tab has everything a volunteer has: choose a room, enter counts, add notes, ask for help, print the room sheet and open the student page. They appear in **Who is working** while they have a room open.
 
 The volunteer code opens only the volunteer page.
 
