@@ -1,26 +1,28 @@
 import { clock, day, CATS, catMark, placeText, floorPicture, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
-import { getPlan, lastPlan } from './plan.js';
+import { getPlan, lastPlan, getStudent } from './plan.js';
 import { appear, pop, smooth } from './motion.js';
 
 const T = {
   bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম',
-    title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'রোল নম্বর', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
+    title: 'তোমার রুম কোথায়?', category: 'তোমার ক্যাটাগরি', roll: 'ইউজারনেম (রোল নম্বর)', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
     pick: 'আগে তোমার ক্যাটাগরি বেছে নাও।', bad: 'রোল নম্বরটি ঠিক নয়। প্রবেশপত্র দেখে আবার লেখো।',
     none: (c, r) => `${c} ক্যাটাগরিতে রোল ${r} পাওয়া যায়নি। প্রবেশপত্র মিলিয়ে দেখো, তারপর হেল্প ডেস্কে যাও।`,
     found: (c, r) => `রোল ${r} মিলছে ${c} ক্যাটাগরির তালিকায়। প্রবেশপত্রে কি ${c} লেখা আছে?`,
     check: (c) => `প্রবেশপত্রে ক্যাটাগরি ${c} লেখা আছে কি না মিলিয়ে নাও। অন্য ক্যাটাগরিতে এই রোলের রুম আলাদা হতে পারে।`,
+    cls: 'শ্রেণি', district: 'জেলা', division: 'বিভাগ', noMatch: (c) => `এই ইউজারনেম আর ${c} ক্যাটাগরি আমাদের তালিকায় একসঙ্গে মেলেনি। প্রবেশপত্র মিলিয়ে দেখো। দুটোই ঠিক থাকলে হেল্প ডেস্কে যাও।`,
     prefix: (c) => `তুমি ${c} ক্যাটাগরির রোল লিখেছ।`, change: (c) => `${c} দেখাও`,
     load: 'আসন তালিকা আনা হচ্ছে…', fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
   en: { by: 'Created by', team: 'BdMO Academic Team',
-    title: 'Where is your room?', category: 'Your category', roll: 'Roll number', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
+    title: 'Where is your room?', category: 'Your category', roll: 'Username (roll number)', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',
     pick: 'Choose your category first.', bad: 'That is not a roll number. Check your admit card and type it again.',
     none: (c, r) => `Roll ${r} is not in ${c}. Check your admit card, then go to the help desk.`,
     found: (c, r) => `Roll ${r} fits the ${c} list. Does your admit card say ${c}?`,
     check: (c) => `Make sure your admit card says ${c}. The same roll can have a different room in another category.`,
+    cls: 'Class', district: 'District', division: 'Division', noMatch: (c) => `This username and the category ${c} do not match in our list. Check your admit card. If both are right, go to the help desk.`,
     prefix: (c) => `You typed a ${c} roll number.`, change: (c) => `Show ${c}`,
     load: 'Getting the seat list…', fail: 'The seat list did not load. Turn on the internet and try again.',
     ready: 'This page now works without internet.', old: 'No internet. Showing the last seat list this phone loaded.',
@@ -54,6 +56,18 @@ function render() {
   show();
 }
 
+// The student's own information. It needs internet and is never kept on the phone, because phones are shared.
+// The room shows at once and never waits for it.
+let info = null;
+function askInfo() {
+  const key = `${cat}-${shown.roll}`;
+  if (info?.key === key) return;
+  const mine = info = { key };
+  getStudent(cat, shown.roll).then((who) => { if (info !== mine) return; info = { key, who }; if (shown) show(); });
+}
+const retryInfo = () => { if (!info?.who) info = null; }; // no answer yet, or the list may be new
+const classText = (s) => { const n = /^class\s*(\d+)$/i.exec(s || '')?.[1]; return n && lang === 'bn' ? toBanglaDigits(n) : n || s; };
+
 let seen = '';
 function show() {
   draw();
@@ -77,16 +91,19 @@ function draw() {
       : `<p class="banner bad">${t().none(catName(cat), num(roll))}</p>`;
     return;
   }
-  const time = plan.times[cat], e = plan.event;
+  askInfo();
+  const time = plan.times[cat], e = plan.event, who = info.who;
+  const own = who ? `<div class="own"><p class="name">${esc(who.n)}</p><p>${[who.c && `${t().cls} ${esc(classText(who.c))}`, who.d && `${t().district} ${esc(who.d)}`, who.v && `${t().division} ${esc(who.v)}`].filter(Boolean).join(' · ')}</p></div>` : who === null ? `<p class="check nomatch">${t().noMatch(catName(cat))}</p>` : '';
   box.innerHTML = `<div class="ticket c-${cat}">
-    <p class="who">${catMark(cat)}<b>${catName(cat)}</b><span>${t().rollShort} ${num(roll)}</span></p>
+    <p class="who">${catMark(cat)}<b>${catName(cat)}</b><span>${t().rollShort} ${num(roll)}</span></p>${own}
     <div class="place"><div><p class="roomno"><small>${t().room}</small>${esc(r.room.name)}</p>
     <p class="where">${esc(placeText(plan, r.room, lang))}</p></div>${floorPicture(plan, r.room, lang)}</div>
     <dl><div><dt>${t().time}</dt><dd>${time ? clock(time.start, lang) + (time.end ? ` – ${clock(time.end, lang)}` : '') : t().noTime}</dd></div>
-    <div><dt>${t().venue}</dt><dd>${esc(pickText(e.venue, e.venueBn))}</dd></div></dl>${r.others.length ? `<p class="check">${t().check(catName(cat))}</p>` : ''}</div>`;
+    <div><dt>${t().venue}</dt><dd>${esc(pickText(e.venue, e.venueBn))}</dd></div></dl>${r.others.length && who === undefined ? `<p class="check">${t().check(catName(cat))}</p>` : ''}</div>`;
 }
 
 function search() {
+  retryInfo();
   const p = parseRoll($('#roll').value);
   if (!cat && p?.cat) { cat = p.cat; }
   shown = !cat ? { error: 'pick' } : !p ? { error: 'bad' } : { roll: p.roll, typed: p.cat };
@@ -109,6 +126,7 @@ $('#result').addEventListener('click', (e) => {
 
 const take = (x) => { ({ plan, stale } = x); failed = false; };
 async function loadPlan() {
+  retryInfo();
   try {
     take(await getPlan((x) => { take(x); render(); }));
   } catch { failed = true; }

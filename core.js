@@ -771,6 +771,19 @@ export const publishRules = (firstId) => JSON.stringify({ rules: {
     '.validate': "newData.child('json').isString() && newData.child('json').val().length < 400000 && newData.child('at').val() === now",
     $other: { '.validate': "$other === 'json' || $other === 'at'" },
   },
+  // Student information: one student can be asked for by category and username, but the list cannot be read by anyone.
+  students: {
+    '.write': `auth != null && (auth.uid === '${firstId}' || root.child('publishers').child(auth.uid).val() === true)`,
+    $key: {
+      '.read': true, '.validate': "newData.hasChildren(['n'])",
+      $field: { '.validate': "$field.matches(/^[ncdv]$/) && newData.isString() && newData.val().length <= 80" },
+    },
+  },
+  studentsInfo: {
+    '.read': true, '.write': `auth != null && (auth.uid === '${firstId}' || root.child('publishers').child(auth.uid).val() === true)`,
+    '.validate': "newData.child('at').val() === now && newData.child('count').isNumber()",
+    $other: { '.validate': "$other === 'at' || $other === 'count' || $other === 'districts'" },
+  },
   publishers: { '.read': `auth != null && auth.uid === '${firstId}'`, '.write': `auth != null && auth.uid === '${firstId}'`, $uid: { '.validate': 'newData.isBoolean()' } },
 } }, null, 2);
 

@@ -452,6 +452,23 @@ try {
   await w.page.evaluate(() => { document.querySelector('[data-rules]').open = false; }); await w.page.setViewportSize({ width: 1280, height: 900 }); await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
   step('one button publishes to students, later saves reach open pages, and it works offline after');
 
+  // Student information: one student at a time for the right username and category, never the list. All names are invented.
+  const q = await device('student-info'), find = async (cat, roll) => { await q.page.goto(`${base}/seat.html`); await q.page.click(`.cat:has-text("${cat}")`); await q.page.fill('#roll', roll); await q.page.click('.big'); await q.page.locator('.ticket').waitFor(); };
+  await find('প্রাইমারি', '114462'); await q.page.waitForTimeout(600); assert.equal(await q.page.locator('.ticket .own, .ticket .nomatch').count(), 0, 'nothing is said before a list is online');
+  await w.page.setInputFiles('[data-studentfile]', 'tests/students-test.xlsx'); await note('The file is read'); const card = w.page.locator('[data-students]');
+  for (const x of ['3 students', '1 lines could not be read', '1 usernames were there twice', '2 of 3 districts', '2 students chosen', 'Everyone chosen has a room']) assert.ok((await card.innerText()).includes(x), x);
+  await su('sendstudents'); await note('2 students are online'); await w.shot('students');
+  await find('প্রাইমারি', '114462'); await has(q.page, '.own .name', 'Test Student Ayon & Co'); await has(q.page, '.own', 'শ্রেণি ৪'); await has(q.page, '.roomno', 'S 999'); await q.shot('student-info');
+  await find('জুনিয়র', '102667'); await has(q.page, '.own .name', 'Test <b>Bold</b>'); await has(q.page, '.own', 'Narsingdi'); assert.doesNotMatch(await q.page.evaluate(() => JSON.stringify(localStorage)), /Bold|Narsingdi/, 'nothing about a student is kept on the phone');
+  await find('প্রাইমারি', '539856'); await has(q.page, '.ticket .nomatch', 'মেলেনি'); assert.equal(await q.page.locator('.own').count(), 0, 'a district that was not chosen is not online');
+  const raw = (path, o) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo${o?.q || ''}`, o).then((r) => r.status);
+  for (const path of ['students', '', 'publishers']) assert.equal(await raw(path), 401, `${path || 'everything'} cannot be read`);
+  assert.equal(await raw('students', { q: '&shallow=true' }), 401); assert.equal(await raw('students', { q: '&orderBy="$key"&limitToFirst=5' }), 401); assert.equal(await raw('students/P-114462'), 200);
+  assert.equal(await raw('students/P-114462', { method: 'PUT', body: '{"n":"x"}' }), 401); assert.equal(await raw('students/P-114462', { method: 'DELETE' }), 401);
+  await q.ctx.setOffline(true); await q.page.reload(); await has(q.page, '.roomno', 'S 999'); assert.equal(await q.page.locator('.own').count(), 0); await q.ctx.setOffline(false);
+  await su('dropstudents'); await note('is deleted'); assert.equal(await (await live('students')).json(), null); await find('প্রাইমারি', '114462'); await q.page.waitForTimeout(600); assert.equal(await q.page.locator('.ticket .own, .ticket .nomatch').count(), 0); await q.ctx.close();
+  step('a student sees their own information, and nobody can read the list');
+
   // A second superadmin
   await w.page.fill('[data-f=newname]', 'Nadia'); await w.page.fill('[data-f=newmail]', 'nadia@example.com'); await su('add'); await note('Nadia is a superadmin'); await has(w.page, '.people.plain', 'nadia@example.com');
   const mails = (await (await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-bdmo/oobCodes')).json()).oobCodes, link = mails.filter((x) => x.email === 'nadia@example.com' && x.requestType === 'PASSWORD_RESET').at(-1); assert.ok(link);

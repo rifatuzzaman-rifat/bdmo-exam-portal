@@ -1,19 +1,25 @@
 // The superadmin's tab: locks, message, publishing, codes, people, backups and the activity log.
 import { esc, stamp, newCode, publishRules, publicPlan, readBundle } from './core.js';
 import { paint, saveBackup } from './room-editor.js';
+import { studentsInfo } from './plan.js';
+import { readStudents, districtsOf, withoutRoom, seatsIn } from './students.js';
 
-const KIND = { assign: 'Room assignments', approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup' };
+// The districts that sit in the Dhaka regional. A later regional starts from what was chosen last.
+const DHAKA = ['Dhaka', 'Manikganj', 'Munshiganj', 'Narayanganj', 'Narsingdi'];
+
+const KIND = { assign: 'Room assignments', approve: 'Approvals', counts: 'Counts', plan: 'Seat plan', locks: 'Locks', message: 'Message', codes: 'Codes', people: 'People', publish: 'Published', restore: 'Backup', students: 'Student information' };
 
 export function superDesk(el, store, { livePlan, published, updateStudents }) {
   const s = store.superadmin;
   const form = {}; // what is typed, so that a redraw never loses it
   const notes = {}; // one answer under each card
+  let info, askedInfo = false, sheet = null; // the list online, and the file that was opened
   let busy = '', showCodes = false, needId = false, size = 50, filter = 'all', rulesOpen = false;
 
   const val = (k) => esc(form[k] ?? '');
   // Buttons say "Working…" themselves. Small links and files have no room for that, so the card says it.
   let busyCard = '';
-  const note = (k) => (busy && busyCard === k && ['remove', 'allow', 'mail', 'drop', 'restore'].includes(busy) ? '<p class="wait" role="status">Working…</p>' : notes[k] ? `<p class="banner ${notes[k].ok ? 'good' : 'bad'}">${esc(notes[k].text)}</p>` : '');
+  const note = (k) => (busy && busyCard === k && ['remove', 'allow', 'mail', 'drop', 'restore', 'readstudents'].includes(busy) ? '<p class="wait" role="status">Working…</p>' : notes[k] ? `<p class="banner ${notes[k].ok ? 'good' : 'bad'}">${esc(notes[k].text)}</p>` : '');
   const button = (what, text, more = '') => `<button data-su="${what}" ${more} ${busy ? 'disabled' : ''} ${busy === what ? 'aria-busy="true"' : ''}>${busy === what ? 'Working…' : text}</button>`;
 
   function lockCard() {
@@ -37,6 +43,19 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
       ${button('publish', 'Publish seat plan to students')}${note('publish')}
       <p class="quiet">After the first time, saving the plan under Rooms &amp; times publishes it too. Only rooms, rolls and exam times are published. When the plan is final, also save the student file under Print &amp; files and put it on GitHub, as a spare.</p>
       ${s.first ? `<details data-rules><summary>Set up publishing, one time</summary><p>In Firebase, open Realtime Database, create it in the United States in locked mode, open Rules, replace everything there with this, and press Publish.</p><pre>${esc(publishRules(s.id))}</pre><button data-su="copyrules">Copy the rules</button>${note('rules')}</details>` : ''}</div>`;
+  }
+  const chosen = () => sheet.list.filter((x) => sheet.picked.has(x.district));
+  function studentsCard() {
+    if (!askedInfo) { askedInfo = true; studentsInfo().then((x) => { info = x; draw(); }, () => {}); }
+    const list = sheet && chosen(), lost = sheet && withoutRoom(store.setup, list), names = sheet && districtsOf(sheet.list);
+    return `<div class="card" data-students><h2>Student information</h2><p>When a student gives the right username and category, the student page also shows their name, class and district. Nobody can open or download the list, but a person who guesses a username and its category sees that one student.</p>
+      ${info ? `<p class="banner good">${Number(info.count)} students are online since ${stamp(info.at)}.<br><small>${esc(info.districts || '')}</small></p>` : info === null ? '<p class="banner warn">No student information is online.</p>' : ''}
+      <label class="button">Choose the student list (Excel or CSV)<input type="file" data-studentfile hidden accept=".xlsx,.csv,.txt"></label>
+      ${sheet ? `<p><b>${esc(sheet.name)}</b>: ${sheet.list.length} students.${sheet.bad ? ` ${sheet.bad} lines could not be read.` : ''}${sheet.twice ? ` ${sheet.twice} usernames were there twice, and the first one is used.` : ''}</p>
+        ${names.length > 1 ? `<details><summary>${sheet.picked.size} of ${names.length} districts chosen</summary><p class="quiet">Choose the districts of this regional. The others are not sent.</p><div class="chips">${names.map((x) => `<button data-su="district" data-id="${esc(x.name)}" aria-pressed="${sheet.picked.has(x.name)}">${esc(x.name || 'No district')} ${x.count}</button>`).join('')}</div><div class="row"><button class="link" data-su="alldistricts">All districts</button><button class="link" data-su="nodistricts">None</button></div></details>` : ''}
+        <p class="banner ${lost ? 'warn' : 'info'}"><b>${list.length} students chosen.</b> The seat plan has ${seatsIn(store.setup)} seats.${lost ? ` ${lost} of them have no room in it.` : ' Everyone chosen has a room.'}</p>
+        ${button('sendstudents', `Put ${list.length} students online`, list.length ? '' : 'disabled')}` : ''}
+      ${info ? button('dropstudents', 'Delete student information') : ''}${note('students')}</div>`;
   }
   function codesCard(d) {
     const box = (k, label) => `<label>${label}<input data-f="${k}" data-keep="su.${k}" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" type="${showCodes ? 'text' : 'password'}" value="${esc(form[k] ?? d.codes?.[k] ?? '')}"></label>`;
@@ -74,7 +93,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     s.watch(true, size);
     const d = s.data;
     if (!d || !store.open) { paint(el, '<p class="banner warn">Connect to the internet to use the superadmin page. The other tabs keep working.</p>'); return; }
-    paint(el, `<div class="desks">${lockCard()}${messageCard()}${publishCard()}${codesCard(d)}${peopleCard(d)}${adminsCard(d)}
+    paint(el, `<div class="desks">${lockCard()}${messageCard()}${publishCard()}${studentsCard()}${codesCard(d)}${peopleCard(d)}${adminsCard(d)}
       <div class="card"><h2>Open an earlier backup</h2><p>Puts the rooms, times and every number back to what a backup file says. A backup of the present counts is saved first. Notes written since then stay.</p>
         <label class="button">Choose a backup file<input type="file" data-restore hidden accept=".json,.txt,application/json,text/plain"></label>${note('restore')}</div></div>${logCard(d)}`);
     if (rulesOpen) { rulesOpen = false; const r = el.querySelector('[data-rules]'); if (r) r.open = true; }
@@ -102,6 +121,11 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     },
     untell: () => run('untell', 'message', () => s.untell(), 'The message is gone from every screen.'),
     publish: () => run('publish', 'publish', async () => published(await s.publish()), 'Published. Students see it when they open or reload the page.'),
+    district(b) { const n = b.dataset.id; if (!sheet.picked.delete(n)) sheet.picked.add(n); draw(); },
+    alldistricts() { sheet.picked = new Set(sheet.list.map((x) => x.district)); draw(); },
+    nodistricts() { sheet.picked.clear(); draw(); },
+    sendstudents: () => confirm(`Put the information of ${chosen().length} students online? It replaces the list that is there now.`) && run('sendstudents', 'students', async () => { const list = chosen(); await s.putStudents(list, [...sheet.picked].filter(Boolean).sort()); sheet = null; info = await studentsInfo().catch(() => info); return list.length; }, (n) => `${n} students are online. Try one username on the student page.`),
+    dropstudents: () => confirm('Delete the student information from the internet? Students can still find their room.') && run('dropstudents', 'students', async () => { await s.putStudents([], []); info = null; }, 'The student information is deleted.'),
     async copyrules() { try { await navigator.clipboard.writeText(publishRules(s.id)); notes.rules = { ok: true, text: 'Copied.' }; } catch { notes.rules = { ok: false, text: 'Select the text and copy it yourself.' }; } rulesOpen = true; draw(); },
     show() { showCodes = !showCodes; draw(); },
     make() { form.volunteer = newCode('vol'); form.control = newCode('ctl'); showCodes = true; notes.codes = { ok: true, text: 'Not saved yet. Press Save codes to start using these.' }; draw(); },
@@ -132,6 +156,14 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   });
   el.addEventListener('input', (e) => { if (e.target.dataset.f) form[e.target.dataset.f] = e.target.value; });
   el.addEventListener('change', async (e) => {
+    if ('studentfile' in e.target.dataset && e.target.files[0]) {
+      const file = e.target.files[0];
+      e.target.value = '';
+      return run('readstudents', 'students', async () => {
+        const read = await readStudents(file), all = new Set(read.list.map((x) => x.district)), want = info?.districts ? info.districts.split(', ') : DHAKA, some = want.filter((x) => all.has(x));
+        sheet = { ...read, name: file.name, picked: new Set(some.length ? some : all) };
+      }, 'The file is read. Nothing is online yet. Check the numbers, then press the button.');
+    }
     if (!('restore' in e.target.dataset) || !e.target.files[0]) return;
     const file = e.target.files[0], text = await file.text();
     e.target.value = '';
