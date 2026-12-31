@@ -694,6 +694,13 @@ export function createStore({ page }) {
       if (!id) await superadmin.forgot(email);
       return { canPublish };
     },
+    // Replaces the whole list in one step, so students never meet half of it. An empty list takes it away.
+    async putStudents(list, districts) {
+      superReady();
+      const students = Object.fromEntries(list.map((s) => [`${s.cat}-${s.roll}`, { n: s.name, c: s.cls, d: s.district, v: s.division }]));
+      await putLive('', { students: list.length ? students : null, studentsInfo: list.length ? { at: { '.sv': 'timestamp' }, count: list.length, districts: districts.join(', ') } : null }, 'PATCH');
+      await act('students', list.length ? `Student information uploaded, ${list.length} students` : 'Student information deleted', () => {}).catch(() => {});
+    },
     async drop(a) {
       await act('people', `${a.name} is not a superadmin any more`, (t) => { t.delete(fb.doc(db, 'admins', a.id)); });
       await putLive(`publishers/${a.id}`, null).catch(() => {});
@@ -728,10 +735,10 @@ export function createStore({ page }) {
       return { changed: edits.length, plan: !samePlan };
     },
   };
-  async function putLive(path, value) {
+  async function putLive(path, value, method = 'PUT') {
     const url = liveUrl(path, await auth.currentUser.getIdToken());
     let res;
-    try { res = await fetch(url, { method: 'PUT', body: JSON.stringify(value) }); } catch { throw Object.assign(new Error('One-button publishing did not work. Either there is no internet, or Realtime Database is not created in Firebase yet.'), { setup: true }); }
+    try { res = await fetch(url, { method, body: JSON.stringify(value) }); } catch { throw Object.assign(new Error('One-button publishing did not work. Either there is no internet, or Realtime Database is not created in Firebase yet.'), { setup: true }); }
     if (!res.ok) throw Object.assign(new Error(res.status === 401 ? 'Firebase refused to publish. Paste the publishing rules below into Realtime Database.' : res.status === 404 ? 'Realtime Database is not created in Firebase yet.' : `Publishing failed (${res.status}). Try again.`), { setup: true });
   }
 

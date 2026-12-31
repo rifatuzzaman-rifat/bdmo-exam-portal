@@ -104,6 +104,7 @@ body:not(.wide) .bar { padding-inline: max(16px, calc(50vw - 324px)); }
 .ticket dl { position: relative; border-top: 3px dashed #a3c8ea; padding: 18px 20px 20px; display: grid; gap: 12px; }
 .ticket dl::before, .ticket dl::after { content: ""; position: absolute; top: -14px; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); left: -13px; } .ticket dl::after { left: auto; right: -13px; }
 dt { color: var(--soft); font-size: .95rem; } dd { font-weight: 650; font-size: 1.12rem; line-height: 1.35; }
+.ticket .own { padding: 14px 20px 0; } .ticket .own .name { font-size: 1.35rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .ticket .check { background: var(--ground); padding: 14px 20px; font-size: .98rem; }
 .student #offline { color: #eef6ff; }
 

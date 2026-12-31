@@ -37,6 +37,15 @@ async function published() {
   return out;
 }
 
+// One student's name, class and district, for the right username and category together. Gives the record,
+// null when the uploaded list has no such student, or undefined when that cannot be known.
+export async function getStudent(cat, roll) {
+  const ask = async (path) => { const res = await fetch(liveUrl(path), { cache: 'no-store' }); if (!res.ok) throw new Error(res.status); return res.json(); };
+  if (!base) return undefined;
+  try { return (await ask(`students/${cat}-${roll}`)) || ((await ask('studentsInfo')) ? null : undefined); } catch { return undefined; }
+}
+export const studentsInfo = async () => { const res = await fetch(liveUrl('studentsInfo'), { cache: 'no-store' }); if (!res.ok) throw new Error(res.status); return res.json(); };
+
 // Gives { plan, published, stale }. If the published plan arrives late and is different, "update" is called with it.
 export async function getPlan(update) {
   let site = null, live = null;
