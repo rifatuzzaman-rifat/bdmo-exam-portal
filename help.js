@@ -1,6 +1,6 @@
 // For volunteers who guide students to their rooms. The clock and the plan's exam times
 // choose the categories, so most of the time the volunteer only types a roll number.
-import { CATS, CAT_NAME, CAT_NAME_BN, catMark, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, esc, toBanglaDigits } from './core.js';
+import { CATS, CAT_NAME, CAT_NAME_BN, catMark, sessionNow, dhakaNow, findSeats, parseRoll, clock, day, placeText, floorPicture, esc, toBanglaDigits } from './core.js';
 import { getPlan, lastPlan } from './plan.js';
 import { appear } from './motion.js';
 
@@ -61,11 +61,10 @@ function drawNow(s) {
   if ($('#now').dataset.html !== html) { $('#now').innerHTML = html; $('#now').dataset.html = html; }
 }
 
-const place = (r) => (lang === 'bn' ? r.whereBn || r.where : r.where || r.whereBn);
 const card = ({ room, cats }, small) => {
   const time = plan.times[cats[0]];
   return `<div class="seat ${small ? 'small' : ''} c-${cats[0]}"><p class="who">${cats.map((c) => `<span>${catMark(c)}${name(c)}</span>`).join('')}${time ? `<small>${clock(time.start, lang)}</small>` : ''}</p>
-    <p class="roomno"><small>${t().room}</small>${esc(room.name)}</p><p class="where">${esc(place(room))}</p></div>`;
+    <div class="place"><div><p class="roomno"><small>${t().room}</small>${esc(room.name)}</p><p class="where">${esc(placeText(plan, room, lang))}</p></div>${small ? '' : floorPicture(plan, room, lang)}</div></div>`;
 };
 
 function drawResult(s) {

@@ -207,3 +207,10 @@ test('script checking: stacks, corrected marks, arrows and winners', () => {
   assert.match(said, /Junior mark 4↑↑ after the rough check: blank → 1/); assert.match(said, /Junior Cutmark: blank → 4/); assert.match(said, /winner: blank → 1st Runner-up, 1002, 6/); assert.doesNotMatch(said, /undefined/);
   put('J~prizes', 'J.wx1', null); put('J~prizes', 'J.wx3', null); put('J~prizes', 'J.wx4', null); put('J~marks', 'J.cut', null); for (const k of Object.keys(counts['J~marks'].f).filter((x) => x.startsWith('J.c'))) put('J~marks', k, null); assert.deepEqual(C.results(setup, counts).left, ['Junior: cutmark not set']); put('J~marks', 'J.a0', null); assert.deepEqual(C.results(setup, counts).left.slice(0, 1), ['Junior: first check not finished']);
 });
+test('North and South buildings are shown when the plan has both', () => {
+  const plan = c.cleanSetup(JSON.parse(readFileSync(new URL('../data.json', import.meta.url)))), room = (n) => plan.rooms.find((r) => r.name === n);
+  assert.equal(c.placeText(plan, room('S 207'), 'en').replaceAll('\u00a0', ' '), 'South Building, 2nd Floor'); assert.equal(c.placeText(plan, room('N 318'), 'bn').replaceAll('\u00a0', ' '), 'উত্তর ভবন, ৩য় তলা');
+  const pic = c.floorPicture(plan, room('N 407'), 'en'); assert.ok(pic.indexOf('North') < pic.indexOf('South'), 'North is on the left'); assert.equal(pic.match(/class="here"/g).length, 1); assert.match(pic, /class="mine">.*class="here">4<.*North.*South/); assert.match(c.floorPicture(plan, room('S 207'), 'bn'), /উত্তর.*class="mine">.*class="here">২<.*দক্ষিণ/);
+  // One building, or names that are not N and S: as before
+  const old = c.cleanSetup(JSON.parse(readFileSync(new URL('./plan-test.json', import.meta.url)))), r = old.rooms[0]; assert.equal(c.placeText(old, r, 'en'), '2nd Floor'); assert.doesNotMatch(c.floorPicture(old, r, 'en'), /North|South/); assert.equal(c.floorPicture(old, { ...r, where: 'Hall' }, 'en'), '');
+});

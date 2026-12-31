@@ -9,6 +9,26 @@ export const floorOf = (room) => {
   const m = String(room?.where || '').match(/(\d{1,2})(?:st|nd|rd|th)\s+floor/i);
   return m && +m[1] > 0 ? +m[1] : null;
 };
+// St. Joseph has two buildings: rooms like "N 202" are in the North one and "S 202" in the South one.
+// Only a plan that has both kinds of names is read this way.
+const BUILDINGS = { N: { en: 'North', bn: 'উত্তর' }, S: { en: 'South', bn: 'দক্ষিণ' } };
+const sideOf = (room) => /^([NS])[\s-]*\d/i.exec(room?.name || '')?.[1].toUpperCase() || null;
+const twoBuildings = (plan) => ['N', 'S'].every((k) => plan.rooms.some((r) => sideOf(r) === k));
+// "South Building, 2nd Floor"
+export function placeText(plan, room, lang) {
+  const bn = lang === 'bn', where = bn ? room.whereBn || room.where : room.where || room.whereBn, side = twoBuildings(plan) && BUILDINGS[sideOf(room)];
+  // The spaces inside each part do not break, so a floor never splits over two lines.
+  return side ? [bn ? `${side.bn} ভবন` : `${side.en} Building`, where].filter(Boolean).map((x) => x.replaceAll(' ', '\u00a0')).join(', ') : where;
+}
+// A small picture of the building with the right floor lit, when the plan names floors by number.
+// With two buildings, North stands on the left and South on the right.
+export function floorPicture(plan, room, lang) {
+  const floor = floorOf(room), two = twoBuildings(plan) && sideOf(room), num = (n) => (lang === 'bn' ? toBanglaDigits(n) : n);
+  const block = (rooms, here) => { const top = Math.max(0, ...rooms.map((x) => floorOf(x) || 0)); return top > 12 ? '' : `<ol class="floors">${Array.from({ length: top }, (_, i) => top - i).map((n) => `<li${here && n === floor ? ' class="here"' : ''}>${num(n)}</li>`).join('')}</ol>`; };
+  if (!floor) return '';
+  if (!two) return `<div class="blocks" aria-hidden="true">${block(plan.rooms, true)}</div>`;
+  return `<div class="blocks two" aria-hidden="true">${['N', 'S'].map((k) => `<div class="${k === two ? 'mine' : ''}">${block(plan.rooms.filter((r) => sideOf(r) === k), k === two)}<b>${BUILDINGS[k][lang === 'bn' ? 'bn' : 'en']}</b></div>`).join('')}</div>`;
+}
 export const FIELDS = ['seats', 'sent', 'returned', 'present'];
 export const FIELD_NAME = { seats: 'Seats', sent: 'Sent', returned: 'Returned', present: 'Present' };
 export const MAX_COUNT = 9999;

@@ -1,4 +1,4 @@
-import { clock, day, CATS, catMark, floorOf, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
+import { clock, day, CATS, catMark, placeText, floorPicture, CAT_NAME, CAT_NAME_BN, parseRoll, lookup, esc, toBanglaDigits } from './core.js';
 import { getPlan, lastPlan } from './plan.js';
 import { appear, pop, smooth } from './motion.js';
 
@@ -77,14 +77,11 @@ function draw() {
       : `<p class="banner bad">${t().none(catName(cat), num(roll))}</p>`;
     return;
   }
-  const time = plan.times[cat], e = plan.event, floor = floorOf(r.room);
-  const top = Math.max(0, ...plan.rooms.map((x) => floorOf(x) || 0));
-  // A small picture of the building with the right floor lit, when the plan names floors by number.
-  const stairs = floor && top <= 12 ? `<ol class="floors" aria-hidden="true">${Array.from({ length: top }, (_, i) => top - i).map((n) => `<li${n === floor ? ' class="here"' : ''}>${num(n)}</li>`).join('')}</ol>` : '';
+  const time = plan.times[cat], e = plan.event;
   box.innerHTML = `<div class="ticket c-${cat}">
     <p class="who">${catMark(cat)}<b>${catName(cat)}</b><span>${t().rollShort} ${num(roll)}</span></p>
     <div class="place"><div><p class="roomno"><small>${t().room}</small>${esc(r.room.name)}</p>
-    <p class="where">${esc(pickText(r.room.where, r.room.whereBn))}</p></div>${stairs}</div>
+    <p class="where">${esc(placeText(plan, r.room, lang))}</p></div>${floorPicture(plan, r.room, lang)}</div>
     <dl><div><dt>${t().time}</dt><dd>${time ? clock(time.start, lang) + (time.end ? ` – ${clock(time.end, lang)}` : '') : t().noTime}</dd></div>
     <div><dt>${t().venue}</dt><dd>${esc(pickText(e.venue, e.venueBn))}</dd></div></dl>${r.others.length ? `<p class="check">${t().check(catName(cat))}</p>` : ''}</div>`;
 }
