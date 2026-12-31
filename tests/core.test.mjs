@@ -141,7 +141,7 @@ test('activity log lines carry old and new values', () => {
   assert.match(c.countChanges(b, both, 'x')[0], /two different numbers, .*35 \(Rahim\).*/);
   assert.match(c.countChanges(both, put(both, 'P.present', 40, 'C', 4), 'C')[0], /35 or 40 settled as 40|40 or 35 settled as 40/);
   assert.deepEqual(c.countChanges(a, { ...a, n: { x1: { by: 'Rahim', at: 1, t: 'torn' } } }, 'Rahim'), ['Note: torn']);
-  const plan = c.cleanSetup(JSON.parse(readFileSync(new URL('../data.json', import.meta.url)))), next = structuredClone(plan);
+  const plan = c.cleanSetup(JSON.parse(readFileSync(new URL('./plan-test.json', import.meta.url)))), next = structuredClone(plan);
   assert.deepEqual(c.planChanges(plan, next), []);
   next.rooms[0].cats[Object.keys(next.rooms[0].cats)[0]].seats = 7; const gone = next.rooms.pop(); next.times.P = { start: '09:00' }; next.event.id = 'new';
   const lines = c.planChanges(plan, next);
@@ -205,4 +205,5 @@ test('script checking: stacks, corrected marks, arrows and winners', () => {
   assert.deepEqual(C.allRooms(setup, counts).map((r) => r.id), ['a', 'b']); assert.equal(C.summarize(setup, counts).conflicts, 0);
   const said = C.countChanges(null, counts['J~marks'], 'Me').join('\n') + C.countChanges(null, counts['J~prizes'], 'Me').join('\n');
   assert.match(said, /Junior mark 4↑↑ after the rough check: blank → 1/); assert.match(said, /Junior Cutmark: blank → 4/); assert.match(said, /winner: blank → 1st Runner-up, 1002, 6/); assert.doesNotMatch(said, /undefined/);
+  put('J~prizes', 'J.wx1', null); put('J~prizes', 'J.wx3', null); put('J~prizes', 'J.wx4', null); put('J~marks', 'J.cut', null); for (const k of Object.keys(counts['J~marks'].f).filter((x) => x.startsWith('J.c'))) put('J~marks', k, null); assert.deepEqual(C.results(setup, counts).left, ['Junior: cutmark not set']); put('J~marks', 'J.a0', null); assert.deepEqual(C.results(setup, counts).left.slice(0, 1), ['Junior: first check not finished']);
 });

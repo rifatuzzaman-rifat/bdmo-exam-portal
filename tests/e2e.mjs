@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const server = http.createServer((q, r) => {
-  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p);
+  const p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)).replace(/\/$/, '/index.html'), f = join(process.cwd(), p === '/data.json' ? 'tests/plan-test.json' : p); // the tests have their own seat plan
   if (p === '/config.js') { r.writeHead(200, { 'content-type': 'text/javascript' }); return r.end('export const firebaseConfig = null;'); } // never touch the real project
   if (!existsSync(f)) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'content-type': types[extname(f)] || 'text/plain' }); r.end(readFileSync(f));
@@ -220,7 +220,7 @@ try {
   // Handover: the control room counts the answer scripts against Present
   await a.page.reload(); const vol = await a.page.locator('[aria-label="Primary Present"]').inputValue(); assert.ok(+vol > 0);
   // Test counts saved while extra questions were also counted
-  await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), `events/${JSON.parse(readFileSync('data.json')).event.id}/counts/s-402~in`), { json: JSON.stringify({ f: { 'P.unused': { h: [{ id: 'old1', v: 99, by: 'Old', at: 1 }], s: [] } }, n: {} }), by: 'Old', at: serverTimestamp() }));
+  await env.withSecurityRulesDisabled((x) => setDoc(doc(x.firestore(), `events/${JSON.parse(readFileSync('tests/plan-test.json')).event.id}/counts/s-402~in`), { json: JSON.stringify({ f: { 'P.unused': { h: [{ id: 'old1', v: 99, by: 'Old', at: 1 }], s: [] } }, n: {} }), by: 'Old', at: serverTimestamp() }));
   await c.page.click('[data-tab=check]'); assert.doesNotMatch(await c.page.locator('#check').innerText(), /extra questions/i);
   await c.page.fill('[data-ci-search]', '401'); await c.page.click('[data-ci-room="s-401"]');
   assert.doesNotMatch(await c.page.locator('.checkin').innerText(), /volunteer entered|Matches/, 'the volunteer count is hidden at first');
