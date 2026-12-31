@@ -54,7 +54,7 @@ export function checkIn(el, store) {
       ${open ? card(open) : ''}
       <input type="search" data-ci-search data-keep="ci.search" placeholder="Which room has arrived?" aria-label="Search rooms to receive" value="${esc(query)}">
       <div class="chips">${Object.entries(FILTERS).map(([k, [name, f]]) => `<button data-ci-filter="${k}" aria-pressed="${k === filter}">${name} ${here.filter(f).length}</button>`).join('')}</div>
-      <div class="roomgrid">${list.map((u) => `<button class="roombtn" data-ci-room="${esc(u.room.id)}"><b>${esc(u.room.name)}</b><small>${esc(u.room.where)}</small><span class="marks">${u.rows.map((r) => `${catMark(r.cat)}<span title="${CAT_NAME[r.cat]}">${r.cat}</span>`).join('')}</span><em class="${STATE[u.state][0]}" data-live="${esc(u.room.id)}">${STATE[u.state][1]}</em></button>`).join('') || '<p>No rooms here.</p>'}</div>`);
+      <div class="roomgrid">${list.map((u) => `<button class="roombtn" data-ci-room="${esc(u.room.id)}"><b>${esc(u.room.name)}</b><small>${esc(u.room.where)}</small><span class="marks">${u.rows.map((r) => `<span title="${CAT_NAME[r.cat]}">${catMark(r.cat)}${r.cat}</span>`).join('')}</span><em class="${STATE[u.state][0]}" data-live="${esc(u.room.id)}">${STATE[u.state][1]}</em></button>`).join('') || '<p>No rooms here.</p>'}</div>`);
     freeze(el, store.frozen, '[data-ci], [data-ci-by]');
   }
 

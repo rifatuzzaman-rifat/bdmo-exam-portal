@@ -71,7 +71,7 @@ export function assignDesk(el, store) {
 let buzzed = '';
 export function roomNews(store) {
   if (!store.open || !store.limited) return '';
-  const { added, removed } = store.roomNews, names = (ids) => ids.map((id) => esc(store.setup.rooms.find((r) => r.id === id)?.name || id)).join(', ');
+  const { added, removed } = store.roomNews, names = (ids) => ids.map((id) => esc(store.setup.rooms.find((r) => r.id === id)?.name || id).replaceAll(' ', '\u00a0')).join(', ');
   const key = JSON.stringify([added, removed]), stuck = store.blocked(), lost = store.lostRooms;
   if (key !== buzzed) { buzzed = key; if (added.length + removed.length && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([300, 120, 300]); }
   return `${added.length + removed.length ? `<div class="banner message" role="alert">${added.length ? `<p><b>Assigned to you: ${added.length === 1 ? 'Room' : 'Rooms'} ${names(added)}</b></p>` : ''}${removed.length ? `<p><b>Not yours any more: ${removed.length === 1 ? 'Room' : 'Rooms'} ${names(removed)}</b></p>` : ''}<button data-roomsok>OK, I have read it</button></div>` : ''}

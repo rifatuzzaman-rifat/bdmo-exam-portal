@@ -894,7 +894,7 @@ export function createStore({ page }) {
         // Once the shared plan has arrived, an old file must not take this phone back to another event.
         if (serverSetup) throw new Error(`This file is for "${b.setup.event.name}", not the current event. Nothing was imported.`);
         useSetup(b.setup);
-      } else if (b.setup.rev > setup.rev && !(page === 'volunteer' && serverSetup) && !planUnsent() && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
+      } else if (b.setup.rev > setup.rev && !(serverSetup && (page === 'volunteer' || status === 'live')) && !planUnsent() && (!who().role || page !== 'control' || canPlan())) useSetup(b.setup);
       const before = countConflicts();
       let changed = 0;
       for (const [id, r] of Object.entries(b.counts)) {

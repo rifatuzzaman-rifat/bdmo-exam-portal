@@ -15,4 +15,4 @@ export const catsOf = (list, v) => list.find((s) => s.start === v)?.cats || CATS
 export const chooseExam = (store, v) => { const { auto } = examShown(store); pick = v ? { v, auto } : null; };
 export const examChips = ({ list, v, auto = v }, key = 'exam') => (list.length < 2 ? '' : `<div class="exams"><div class="chips" role="group" aria-label="Which exam">${list.map((s) => `<button data-${key}="${s.start}" aria-pressed="${v === s.start}">${clock(s.start, 'en')} ${s.cats.map((c) => CAT_NAME[c]).join(', ')}</button>`).join('')}<button data-${key}="all" aria-pressed="${v === 'all'}">Whole day</button></div>${v === auto ? '' : `<button class="link" data-${key}="">Follow the clock</button>`}</div>`);
 // The times a room is used, such as "10:00 AM, 2:00 PM".
-export const timesOf = (list, cats) => list.filter((s) => s.cats.some((c) => cats.includes(c))).map((s) => clock(s.start, 'en')).join(', ');
+export const timesOf = (list, cats) => list.filter((s) => s.cats.some((c) => cats.includes(c))).map((s) => clock(s.start, 'en').replace(' ', '\u00a0')).join(', ');

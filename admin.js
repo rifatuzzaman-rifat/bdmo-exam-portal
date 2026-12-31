@@ -81,7 +81,9 @@ function teamCard(rooms, shown) {
 
 function drawLive() {
   const ex = examShown(store), day = summarize(store.setup, store.counts), sum = ex.v === 'all' ? day : summarize(store.setup, store.counts, ex.cats), t = sum.total;
-  const done = sum.rooms.filter((r) => r.complete).length, late = checkIns(store.setup, store.counts).filter((u) => u.state === 'bad');
+  const done = sum.rooms.filter((r) => r.complete).length, late = new Map();
+  // A room can be wrong in both exams, so it is named once, with the times.
+  for (const u of checkIns(store.setup, store.counts)) if (u.state === 'bad') late.set(u.room.name, [...(late.get(u.room.name) || []), u.start && clock(u.start, 'en')].filter(Boolean));
   const line = (name, x) => `<tr><th scope="row">${name}</th><td>${x.seats}</td><td>${x.sent}</td><td>${x.returned}</td><td>${x.present}</td><td>${x.used}</td><td class="${x.unaccounted ? 'bad' : ''}">${x.unaccounted}</td></tr>`;
   const rooms = sum.rooms.filter(FILTERS[filter][1]);
   paint($('#live'), `${examChips(ex)}
@@ -93,7 +95,7 @@ function drawLive() {
       `<div class="settle" data-in="${esc(r.id)} ${c.key}"><p><b>Room ${esc(r.name)}</b>, ${CAT_NAME[c.cat]}, ${FIELD_NAME[c.field]}</p><div class="row">${c.heads.map((h) =>
         `<button data-room="${esc(r.id)}" data-pick="${c.key}" data-seen="${c.heads.map((x) => x.id).join(' ')}" data-v="${h.v ?? ''}">Use ${h.v ?? 'blank'} <small>${esc(h.by)}, ${timeOf(h.at)}</small></button>`).join('')}
         <button class="link" data-open="${esc(r.id)}">Another number</button></div></div>`).join('')).join('')}</div>` : ''}
-    ${late.length ? `<div class="banner bad"><p><b>Answer scripts do not match the students present:</b> ${late.map((u) => esc(u.room.name)).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
+    ${late.size ? `<div class="banner bad"><p><b>Answer scripts do not match the students present:</b> ${[...late].map(([name, at]) => `${esc(name)}${at.length ? ` (${at.join(' and ')})` : ''}`).join(', ')}</p><div class="row"><button data-tab="check">Open Handover</button></div></div>` : ''}
     ${teamCard(day.rooms, sum.rooms)}
     <div class="scroll"><table class="data totals"><thead><tr><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th></tr></thead>
       <tbody>${ex.cats.map((c) => line(catMark(c) + CAT_NAME[c], sum.byCat[c])).join('')}</tbody><tfoot>${line(ex.v === 'all' ? 'All' : 'This exam', t)}</tfoot></table></div>

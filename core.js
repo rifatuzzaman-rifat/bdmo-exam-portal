@@ -158,7 +158,8 @@ export function allRooms(setup, counts) {
   const planned = setup?.rooms || [];
   const known = new Set(planned.map((r) => r.id));
   const used = Object.keys(counts || {}).filter((id) => !isMarking(id) && (isCheckId(id) ? CATS.some((c) => catChecked(counts[id], c)) : roomHasData(counts[id])));
-  const extra = [...new Set(used.map(baseId))].filter((id) => !known.has(id)).sort()
+  // An earlier version could save a number to a room called "null" when a room was closed. It never was a room.
+  const extra = [...new Set(used.map(baseId))].filter((id) => !known.has(id) && id !== 'null').sort()
     .map((id) => ({ id, name: id, where: 'Not in the seat plan', cats: {}, unplanned: true }));
   return [...planned, ...extra];
 }
