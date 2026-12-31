@@ -1,15 +1,16 @@
 // Script checking: how many scripts got each mark after every check, the scripts for the second
 // check, and the winners. Only the control room and superadmins have this page.
-import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, ARROWS, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
+import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, roughKey, readRough, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
 import { $, paint, timeOf, freeze } from './room-editor.js';
 
 const STATE = { none: ['', 'Not started'], first: ['warn', 'First check'], second: ['warn', 'Second check'], rough: ['warn', 'Rough check'], winners: ['warn', 'Winners left'], done: ['ok', 'Winners saved'] };
 const scripts = (n) => `${n} ${n === 1 ? 'script' : 'scripts'}`;
 
 export function markingDesk(el, store) {
-  let cat = null, seen = null, note = '', move = { from: null, to: null, n: '1' };
-  const blank = () => ({ place: '1', name: '', mark: '', arrow: '-' });
-  let add = blank();
+  let cat = null, seen = null, note = '', move = { from: null, to: null, n: '1' }, said = null;
+  const blank = () => ({ place: '1', name: '', row: '' });
+  const emptyPile = (mark = null) => ({ mark, up: '', down: '', n: '' });
+  let add = blank(), pile = emptyPile();
   const reg = (key) => store.room(marksId(cat)).f[`${cat}.${key}`];
   const idsOf = (r) => (r?.h || []).map((h) => h.id);
   const put = (key, v, ids = idsOf(reg(key))) => store.setValue(marksId(cat), `${cat}.${key}`, v, ids);
@@ -46,26 +47,33 @@ export function markingDesk(el, store) {
   }
   function roughCard(m) {
     if (m.firstTotal === null || m.cut === null) return '<div class="card later"><h2>3. Rough check</h2><p class="quiet">Set the cutmark to open this.</p></div>';
-    const rows = MARKS.filter((i) => i >= m.cut || m.final[i] !== null || m.up[i] !== null || m.down[i] !== null).reverse();
-    return `<div class="card"><h2>3. Rough check</h2><p class="quiet">Sort the checked scripts again and type each stack. The arrows never change the mark. Count how many scripts in the stack have an up arrow, and how many have a down arrow.</p>
-      <table class="data rough"><thead><tr><th>Mark</th><th>Scripts</th><th><span aria-hidden="true">↑</span> Up</th><th><span aria-hidden="true">↓</span> Down</th></tr></thead><tbody>
-      ${rows.map((i) => `<tr><th scope="row">${i}<small>${m.second[i]} sent</small></th><td class="${m.final[i] !== null && m.final[i] !== (i >= m.cut ? m.second[i] : 0) ? 'bad' : ''}">${box(`c${i}`, `Rough check, mark ${i}`, m.final[i])}</td><td>${box(`u${i}`, `Mark ${i}, up arrow`, m.up[i])}</td><td>${box(`d${i}`, `Mark ${i}, down arrow`, m.down[i])}</td></tr>`).join('')}</tbody></table>
-      ${clashes(MARKS.flatMap((i) => [`c${i}`, `u${i}`, `d${i}`]), (k) => `mark ${k[1]}${{ u: ', up arrow', d: ', down arrow' }[k[0]] || ''}`)}
-      ${rows.filter((i) => m.final[i] !== null && (m.up[i] || 0) + (m.down[i] || 0) > m.final[i]).map((i) => `<p class="banner bad">Mark ${i} has more arrows than scripts. Count one arrow for each script.</p>`).join('')}
-      ${m.finalTotal === null ? '' : m.finalTotal === m.sent ? `<p class="banner good">All ${scripts(m.sent)} came back.</p>` : `<p class="banner bad"><b>${scripts(Math.abs(m.finalTotal - m.sent))} ${m.finalTotal < m.sent ? 'missing' : 'too many'}.</b> ${m.sent} went to the second check, and the stacks now add up to ${m.finalTotal}.</p>`}</div>`;
+    const name = (r) => `${r.mark}${arrowsText(r.net)}`, spoken = (r) => `Rough check, mark ${r.mark}${r.net ? `, ${Math.abs(r.net)} ${r.net > 0 ? 'up' : 'down'} ${Math.abs(r.net) === 1 ? 'arrow' : 'arrows'}` : ', no arrow'}`;
+    const empty = m.rough.filter((r) => r.n === null && r.mark >= m.cut).length, mark = pile.mark ?? m.cut, net = netOf();
+    return `<div class="card"><h2>3. Rough check</h2><p class="quiet">Sort the checked scripts again by mark, then by arrows. An up and a down arrow on the same script cancel out, so 1 up and 2 down is the same as 1 down. Arrows never change the mark. If a mark was corrected, use Move above.</p>
+      <div class="scroll"><table class="data rough"><thead><tr><th>Mark</th><th>Scripts</th><th>Whole mark</th></tr></thead><tbody>
+      ${m.rough.map((r) => { const got = m.final[r.mark], full = got !== null && !m.rough.some((x) => x.mark === r.mark && x.n === null), top = m.rough.find((x) => x.mark === r.mark) === r, size = m.rough.filter((x) => x.mark === r.mark).length;
+    return `${top && r.mark === m.cut - 1 ? '<tr class="under"><td colspan="3">Under the cutmark. Fill in only if you sort these too.</td></tr>' : ''}<tr class="${top ? 'lead' : ''}"><th scope="row">${name(r)}</th><td>${box(r.key, spoken(r), r.n)}</td>${top ? `<td rowspan="${size}" class="${full && got !== m.second[r.mark] ? 'bad' : ''}">${got ?? '–'} of ${m.second[r.mark]}</td>` : ''}</tr>`; }).join('')}</tbody></table></div>
+      ${clashes(m.rough.map((r) => r.key), (k) => name(readRough(k)))}
+      ${empty ? `<div class="row"><button data-mk-do="zero-rough">Put 0 in the ${empty === 1 ? 'empty box' : `${empty} empty boxes`} from mark ${m.cut} up</button></div>` : ''}
+      <form data-mk-pile class="winadd pile"><h3>Add scripts with arrows</h3>
+        <label>Mark<select data-pile="mark" data-keep="pile.mark">${MARKS.map((i) => `<option value="${i}" ${i === mark ? 'selected' : ''}>${i}</option>`).reverse().join('')}</select></label>
+        ${[['up', '↑ Up arrows', '0'], ['down', '↓ Down arrows', '0'], ['n', 'Scripts', '–']].map(([k, text, hint]) => `<label>${text}<input inputmode="numeric" maxlength="${k === 'n' ? 4 : 2}" data-pile="${k}" data-keep="pile.${k}" autocomplete="off" placeholder="${hint}" value="${esc(pile[k])}"></label>`).join('')}
+        <button class="primary">Add to ${mark}${arrowsText(net)}</button></form>
+      ${said ? `<p class="banner ${said.bad ? 'warn' : 'good'}">${esc(said.text)}</p>` : ''}
+      <p class="quiet">To correct a line, type the right number in its box. Clear the box to remove a line with arrows.</p>
+      ${m.finalTotal === null ? '' : m.finalTotal === m.expected ? `<p class="banner good">All ${scripts(m.expected)} came back.</p>` : `<p class="banner bad"><b>${scripts(Math.abs(m.finalTotal - m.expected))} ${m.finalTotal < m.expected ? 'missing' : 'too many'}.</b> There should be ${m.expected}, and the lines add up to ${m.finalTotal}.</p>`}</div>`;
   }
   function winnersCard(m) {
     const ready = m.finalTotal !== null;
     if (!store.marksPrivate) return `<div class="card later"><h2>4. Winners</h2>${store.marksRules === 'old' ? '<p class="banner warn"><b>Winners are off until the new security rules are published in Firebase.</b> Until then a volunteer could read the names. The marks above already work.</p>' : '<p class="quiet">Connect to the internet once to open this.</p>'}</div>`;
     const option = (v, now, text) => `<option value="${v}" ${String(now) === String(v) ? 'selected' : ''}>${text}</option>`;
     return `<div class="card"><h2>4. Winners</h2>
-      ${ready && m.ranks.length ? `<p class="quiet">To decide the number of prizes, see how many students each line includes. In the same mark, an up arrow comes first and a down arrow last.</p>
-      <div class="scroll"><table class="data ranks"><thead><tr><th>Mark</th><th>Scripts</th><th>Students so far</th></tr></thead><tbody>${m.ranks.map((r) => `<tr><th scope="row">${r.mark}${ARROWS[r.arrow]}</th><td>${r.n}</td><td>${r.sum}</td></tr>`).join('')}</tbody></table></div>` : `<p class="quiet">Fill in the rough check to see how many students each mark includes.</p>`}
-      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name}</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><b>${esc(w.name)}</b><span>${w.mark === null ? '' : `${w.mark}${ARROWS[w.arrow]}`}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
+      ${ready && m.ranks.length ? `<p class="quiet">To decide the number of prizes, see how many students each line includes. A higher mark always comes first. In the same mark, more up arrows come first and more down arrows last.</p>
+      <div class="scroll"><table class="data ranks"><thead><tr><th>Mark</th><th>Scripts</th><th>Students so far</th></tr></thead><tbody>${m.ranks.map((r) => `<tr><th scope="row">${r.mark}${arrowsText(r.net)}</th><td>${r.n}</td><td>${r.sum}</td></tr>`).join('')}</tbody></table></div>` : `<p class="quiet">Fill in the rough check to see how many students each mark includes.</p>`}
+      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name}</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><b>${esc(w.name)}</b><span>${w.mark === null ? '' : `${w.mark}${arrowsText(w.net)}`}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
       <form data-mk-add class="winadd"><label>Prize<select data-add="place" data-keep="add.place">${Object.entries(PLACES).map(([k, name]) => option(k, add.place, name)).join('')}</select></label>
-        <label>Username<input data-add="name" data-keep="add.name" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(add.name)}"></label>
-        <label>Mark<select data-add="mark" data-keep="add.mark">${option('', add.mark, '–')}${[...MARKS].reverse().map((i) => option(i, add.mark, i)).join('')}</select></label>
-        <label>Arrow<select data-add="arrow" data-keep="add.arrow">${option('-', add.arrow, 'None')}${option('u', add.arrow, '↑ Up')}${option('d', add.arrow, '↓ Down')}</select></label>
+        <label>Username<input data-add="name" data-keep="add.name" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Numbers only" value="${esc(add.name)}"></label>
+        <label>Mark<select data-add="row" data-keep="add.row">${option('', add.row, '–')}${m.rough.map((r) => option(r.key, add.row, `${r.mark}${arrowsText(r.net)}`)).join('')}</select></label>
         <button class="primary">Add winner</button></form>
       <p class="quiet">Only the control room and superadmins can see this list.</p></div>`;
   }
@@ -79,7 +87,22 @@ export function markingDesk(el, store) {
       <div class="tiles"><div class="tile main"><span>Scripts received in Handover</span><b>${m.received ?? '–'}</b></div><div class="tile"><span>Sent to second check</span><b>${m.sent ?? '–'}</b></div><div class="tile"><span>Winners</span><b>${store.marksPrivate ? m.winners.length : '–'}</b></div></div>
       ${firstCard(m)}${secondCard(m)}${roughCard(m)}${winnersCard(m)}
       <div class="card"><h2>Print</h2><p class="quiet">One page for ${CAT_NAME[cat]} with every number above.</p><div class="row"><button data-do="p-marks">Marks only</button>${store.marksPrivate ? '<button data-do="p-prizes">Marks and winners</button>' : ''}</div></div>`);
-    freeze(el, store.frozen, '[data-mk], [data-mv], [data-add], [data-mk-do], [data-mk-del], [data-mk-add] button');
+    freeze(el, store.frozen, '[data-mk], [data-mv], [data-add], [data-pile], [data-mk-do], [data-mk-del], [data-mk-add] button');
+  }
+
+  // The scripts of one pile, by the arrows on each script. Up and down arrows cancel out.
+  const netOf = () => (+toLatinDigits(pile.up).trim() || 0) - (+toLatinDigits(pile.down).trim() || 0);
+  function addPile() {
+    const m = marking(store.setup, store.counts, cat), mark = pile.mark ?? m.cut, n = +toLatinDigits(pile.n).trim(), net = netOf(), whole = (v) => /^\d{0,2}$/.test(toLatinDigits(v).trim());
+    const key = roughKey(mark, net), name = `${mark}${arrowsText(net)}`, old = reg(key);
+    const wrong = !whole(pile.up) || !whole(pile.down) ? 'Write the arrows as numbers.' : !Number.isInteger(n) || n < 1 ? 'Write how many scripts there are.'
+      : isConflict(old) ? `Settle the two different numbers for ${name} first.` : '';
+    if (wrong) { said = { bad: true, text: wrong }; draw(); return; }
+    const before = regValue(old) || 0, now = Math.min(before + n, MAX_COUNT);
+    put(key, now);
+    said = { text: before ? `${scripts(n)} added to ${name}. It now has ${now}.` : `${name} has ${scripts(now)}.` };
+    pile = emptyPile(mark);
+    draw();
   }
 
   el.addEventListener('focusin', (e) => { const key = e.target.dataset.mk; if (key && seen?.key !== cat + key) seen = { key: cat + key, ids: idsOf(reg(key)) }; });
@@ -94,6 +117,7 @@ export function markingDesk(el, store) {
     if (!clash && v === regValue(old)) { e.target.value = text === '' ? e.target.defaultValue : v; if (text === '') draw(); return; }
     // Typing the number that is already shown from the first check changes nothing.
     if (!clash && key[0] === 'b' && regValue(old) === null && v === regValue(reg(`a${key[1]}`))) { e.target.value = v; return; }
+    said = null;
     put(key, v, ids);
     seen = { key: cat + key, ids: idsOf(reg(key)) };
   });
@@ -108,14 +132,17 @@ export function markingDesk(el, store) {
     const d = e.target.dataset;
     if (d.mv) { move[d.mv] = d.mv === 'n' ? e.target.value : +e.target.value; note = ''; if (d.mv !== 'n') draw(); }
     if (d.add) add[d.add] = e.target.value;
+    if (d.pile) { pile[d.pile] = d.pile === 'mark' ? +e.target.value : e.target.value; said = null; draw(); }
   });
   el.addEventListener('submit', (e) => {
     e.preventDefault();
-    const name = add.name.trim();
-    if (!name) { $('[data-add=name]', el).focus(); return; }
-    const twin = CATS.map((c) => [c, marking(store.setup, store.counts, c).winners.find((w) => w.name.toLowerCase() === name.toLowerCase())]).find(([, w]) => w);
+    if (e.target.matches('[data-mk-pile]')) { addPile(); return; }
+    const name = toLatinDigits(add.name).trim(), row = readRough(add.row), field = $('[data-add=name]', el);
+    field.setCustomValidity(/^\d+$/.test(name) ? '' : 'Write the username with numbers only.');
+    if (!field.reportValidity()) { field.addEventListener('input', () => field.setCustomValidity(''), { once: true }); return; }
+    const twin = CATS.map((c) => [c, marking(store.setup, store.counts, c).winners.find((w) => w.name === name)]).find(([, w]) => w);
     if (twin && !confirm(`${name} is already in ${CAT_NAME[twin[0]]} as ${PLACES[twin[1].place]}. Add again?`)) return;
-    store.setValue(prizesId(cat), `${cat}.w${uid()}`, winnerText({ ...add, name }), []);
+    store.setValue(prizesId(cat), `${cat}.w${uid()}`, winnerText({ place: add.place, mark: row ? row.mark : null, net: row ? row.net : 0, name }), []);
     add = { ...blank(), place: add.place };
     draw();
     const box = $('[data-add=name]', el); box.value = ''; box.focus();
@@ -126,11 +153,12 @@ export function markingDesk(el, store) {
     // iPhones keep the cursor in the box when a button is tapped, so save the typed number first.
     if (el.contains(document.activeElement) && document.activeElement.matches('[data-mk]')) document.activeElement.blur();
     seen = null;
-    if (d.mkCat) { cat = d.mkCat; note = ''; move = { from: null, to: null, n: '1' }; add = blank(); draw(); }
+    if (d.mkCat) { cat = d.mkCat; note = ''; move = { from: null, to: null, n: '1' }; add = blank(); pile = emptyPile(); said = null; draw(); }
     else if (d.mkDel) {
       const key = `${cat}.${d.mkDel}`, w = marking(store.setup, store.counts, cat).winners.find((x) => x.key === d.mkDel);
       if (w && confirm(`Remove ${w.name} from the winners?`)) store.setValue(prizesId(cat), key, null, idsOf(store.room(prizesId(cat)).f[key]));
     } else if (d.mkDo === 'zero') { for (const i of MARKS) if (regValue(reg(`a${i}`)) === null && !isConflict(reg(`a${i}`))) put(`a${i}`, 0); }
+    else if (d.mkDo === 'zero-rough') { const m = marking(store.setup, store.counts, cat); for (const r of m.rough) if (r.n === null && r.mark >= m.cut && !isConflict(reg(r.key))) put(r.key, 0); }
     else if (d.mkDo === 'move') {
       const m = marking(store.setup, store.counts, cat), from = +d.from, to = +d.to, n = +toLatinDigits(move.n).trim();
       note = !Number.isInteger(n) || n < 1 ? 'Write how many scripts to move.' : from === to ? 'Choose two different marks.' : n > m.second[from] ? `Mark ${from} has only ${scripts(m.second[from])}.` : '';

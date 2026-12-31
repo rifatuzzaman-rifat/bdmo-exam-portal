@@ -61,19 +61,23 @@ await test('script checking goes from the stacks to the winners', async (who) =>
   await type('a4', 4); await has(p, '#marks .warn', 'Total 40'); assert.equal(await box('a8').inputValue(), '0');
   await type('cut', 9); assert.equal(await box('cut').inputValue(), ''); await type('cut', 4); await has(p, '#marks', '7 scripts go to the second check');
   await p.click('[data-mk-do=move]'); await has(p, '#marks', '8 scripts go'); assert.equal(await box('b3').inputValue(), '5'); assert.equal(await box('b4').inputValue(), '5'); assert.equal(await box('a3').inputValue(), '6'); await has(p, '.stacks small', 'was 6');
-  for (const [k, v] of [['c8', 0], ['c7', 1], ['c6', 2], ['c5', 0], ['c4', 4]]) await type(k, v); await has(p, '#marks .bad', '1 script missing'); await type('c4', 5); await has(p, '#marks .good', 'All 8 scripts came back');
-  await type('u4', 2); await type('d4', 1); await type('d7', 1); await has(p, '.ranks tr', '4↑');
-  const win = async (name, place, mark, arrow = '-') => { await p.selectOption('[data-add=place]', place); await p.fill('[data-add=name]', name); await p.selectOption('[data-add=mark]', mark); await p.selectOption('[data-add=arrow]', arrow); await p.click('.winadd button'); await has(p, '.winners li', name); };
-  await win('user_one', '1', '7', 'd'); await win('user_two', '2', '6'); await win('<b>x</b>', 'H', '4', 'u'); assert.equal(await p.locator('.winners li').count(), 3);
+  for (const [k, v] of [['c8', 0], ['c7', 1], ['c6', 2], ['c5', 0], ['c4', 1]]) await type(k, v); await has(p, '#marks .bad', '4 scripts missing');
+  assert.ok(await p.evaluate(() => { const [h, r] = ['.rough thead', '.rough tbody'].map((x) => [...document.querySelector(`${x} tr`).children].map((c) => Math.round(c.getBoundingClientRect().left))); return h.join() === r.join(); }), 'the columns line up');
+  const pile = async (mark, up, down, n) => { await p.selectOption('[data-pile=mark]', mark); for (const [k, v] of [['up', up], ['down', down], ['n', n]]) await p.fill(`[data-pile=${k}]`, v); await p.click('.pile button'); };
+  await pile('4', '2', '', '2'); await has(p, '#marks .good', '4↑↑ has 2 scripts'); await pile('4', '1', '2', '1'); await has(p, '#marks .good', '4↓ has 1 script'); await p.fill('[data-pile=down]', '1'); await has(p, '.pile button', 'Add to 4↓'); await pile('4', '', '1', '1'); await has(p, '#marks .good', '4↓. It now has 2'); await has(p, '#marks .good', 'All 8 scripts came back');
+  await pile('4', '5', '', 'x'); await has(p, '#marks .warn', 'Write how many scripts'); await pile('4', '1', '1', '1'); assert.equal(await box('c4').inputValue(), '2'); await type('c4', 1); await pile('7', '', '1', '1'); await type('c7d1', ''); assert.equal(await box('c7d1').count(), 0); await has(p, '.ranks tr', '4↑↑');
+  const win = async (name, place, mark) => { await p.selectOption('[data-add=place]', place); await p.fill('[data-add=name]', name); await p.selectOption('[data-add=row]', mark); await p.click('.winadd:not(.pile) button'); await has(p, '.winners li', name); };
+  await p.fill('[data-add=name]', 'user_one'); await p.click('.winadd:not(.pile) button'); assert.equal(await p.locator('.winners li').count(), 0, 'numbers only');
+  await win('5550001', '1', 'c7'); await win('5550002', '2', 'c6'); await win('5550003', 'H', 'c4u2'); assert.equal(await p.locator('.winners li').count(), 3);
   // Everybody in the control room sees it, and only they do
-  await b.page.click('[data-tab=marks]'); await b.page.click('[data-mk-cat=J]'); await has(b.page, '.winners li', 'user_two'); await has(b.page, '[data-mk-cat=J]', 'Winners saved');
-  await b.page.locator('.winners li', { hasText: 'user_two' }).locator('button').click(); await p.waitForFunction(() => document.querySelectorAll('.winners li').length === 2);
+  await b.page.click('[data-tab=marks]'); await b.page.click('[data-mk-cat=J]'); await has(b.page, '.winners li', '5550002'); await has(b.page, '[data-mk-cat=J]', 'Winners saved');
+  await b.page.locator('.winners li', { hasText: '5550002' }).locator('button').click(); await p.waitForFunction(() => document.querySelectorAll('.winners li').length === 2);
   await b.page.click('[data-mk-cat=P]'); assert.equal(await b.page.locator('.winners li').count(), 0); assert.equal(await b.page.locator('[data-mk=a0]').inputValue(), '');
   await shot(p, 'computer'); await p.setViewportSize({ width: 390, height: 844 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await shot(p, 'phone'); await p.setViewportSize({ width: 320, height: 640 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await p.setViewportSize({ width: 1200, height: 844 });
   // The file for volunteers has neither marks nor winners, the backup has both
   await p.click('[data-tab=files]'); const file = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); };
-  assert.doesNotMatch(await file('[data-do=share]'), /user_one|~marks|~prizes/); assert.match(await file('[data-do=save]'), /user_one/);
-  await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /user_one/); await p.click('[data-do=p-prizes]'); assert.match(await p.locator('#print').innerHTML(), /user_one/);
+  assert.doesNotMatch(await file('[data-do=share]'), /5550001|~marks|~prizes/); assert.match(await file('[data-do=save]'), /5550001/);
+  await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /5550001/); await p.click('[data-do=p-prizes]'); assert.match(await p.locator('#print').innerHTML(), /5550001/);
   if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/marks.pdf`, preferCSSPageSize: true });
 });
 await test('script checking works offline, and two people counting the same stack see both numbers', async (who) => {

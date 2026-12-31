@@ -1,5 +1,5 @@
 // Builds print pages. "Save as PDF" in the phone or computer print screen makes the PDF.
-import { CATS, CAT_NAME, FIELD_NAME, finalReport, reportLines, day, clock, summarize, checkIns, CHECK_STATE, marking, MARKS, PLACES, ARROWS, rollsLabel, esc, stamp } from './core.js';
+import { CATS, CAT_NAME, FIELD_NAME, finalReport, reportLines, day, clock, summarize, checkIns, CHECK_STATE, marking, MARKS, PLACES, arrowsText, rollsLabel, esc, stamp } from './core.js';
 
 // Says on the paper which exam it is, when it is not the whole day.
 const only = (setup, cats) => (cats === CATS ? '' : `<p><b>Only the ${clock(setup.times[cats[0]].start, 'en')} exam: ${cats.map((c) => CAT_NAME[c]).join(', ')}</b></p>`);
@@ -75,11 +75,12 @@ export function checkPages(setup, counts, cats = CATS) {
 // Script checking for one category. The winners are printed only when asked for.
 export function marksPage(setup, counts, cat, prizes = false) {
   const m = marking(setup, counts, cat), line = (name, list, total) => `<tr><td>${name}</td>${list.map((v) => `<td>${n(v)}</td>`).join('')}<td><b>${n(total)}</b></td></tr>`;
-  const bad = [m.firstTotal !== null && m.received !== null && m.firstTotal !== m.received && 'The first check and Handover have different totals', m.secondTotal !== m.firstTotal && 'The total changed after the second check', m.finalTotal !== null && m.finalTotal !== m.sent && 'The rough check and the second check have different totals'].filter(Boolean);
+  const nets = [...new Set(m.rough.map((r) => r.net))].sort((a, b) => b - a);
+  const bad = [m.firstTotal !== null && m.received !== null && m.firstTotal !== m.received && 'The first check and Handover have different totals', m.secondTotal !== m.firstTotal && 'The total changed after the second check', m.finalTotal !== null && m.finalTotal !== m.expected && 'The rough check and the second check have different totals'].filter(Boolean);
   return `<article>${head(setup, 'Script checking')}<h1>${CAT_NAME[cat]}</h1><p>Scripts received in Handover: <b>${m.received ?? 'not entered'}</b>. Cutmark: <b>${m.cut ?? 'not set'}</b>.${m.sent === null ? '' : ` Sent to the second check: <b>${m.sent}</b>.`}</p>
     ${bad.map((x) => `<p class="flag">${x}.</p>`).join('')}
-    <table><thead><tr><th>Mark</th>${MARKS.map((i) => `<th>${i}</th>`).join('')}<th>Total</th></tr></thead><tbody>${line('First check', m.first, m.firstTotal)}${line('After second check', m.second, m.secondTotal)}${line('After rough check', m.final, m.finalTotal)}${line('With up arrow ↑', m.up, null)}${line('With down arrow ↓', m.down, null)}</tbody></table>
-    ${prizes ? `<h2>Winners</h2>${m.winners.length ? `<table><thead><tr><th>Prize</th><th>Username</th><th>Mark</th></tr></thead><tbody>${m.winners.map((w) => `<tr><td>${PLACES[w.place]}</td><td>${esc(w.name)}</td><td>${w.mark === null ? '' : `${w.mark}${ARROWS[w.arrow]}`}</td></tr>`).join('')}</tbody></table>` : '<p>None entered.</p>'}` : ''}
+    <table><thead><tr><th>Mark</th>${MARKS.map((i) => `<th>${i}</th>`).join('')}<th>Total</th></tr></thead><tbody>${line('First check', m.first, m.firstTotal)}${line('After second check', m.second, m.secondTotal)}${line('After rough check', m.final, m.finalTotal)}${nets.length > 1 ? nets.map((x) => line(x ? `Of these, ${arrowsText(x)}` : 'Of these, no arrow', MARKS.map((i) => m.rough.find((r) => r.mark === i && r.net === x)?.n ?? null), null)).join('') : ''}</tbody></table>
+    ${prizes ? `<h2>Winners</h2>${m.winners.length ? `<table><thead><tr><th>Prize</th><th>Username</th><th>Mark</th></tr></thead><tbody>${m.winners.map((w) => `<tr><td>${PLACES[w.place]}</td><td>${esc(w.name)}</td><td>${w.mark === null ? '' : `${w.mark}${arrowsText(w.net)}`}</td></tr>`).join('')}</tbody></table>` : '<p>None entered.</p>'}` : ''}
     ${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
 }
 
