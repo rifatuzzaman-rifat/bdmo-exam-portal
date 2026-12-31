@@ -1,7 +1,7 @@
 // VERSION is written by "npm run stamp". It changes whenever a site file changes,
 // which makes phones fetch the new files together.
-const VERSION = '634b001ff5';
-const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'styles.css', 'core.js', 'student.js', 'plan.js', 'motion.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'festival.webp', 'slogan.webp', 'footer.svg', 'icon-192.png'];
+const VERSION = '787deba436';
+const STUDENT = ['./', 'index.html', 'home.js', 'seat.html', 'help.html', 'team.html', 'styles.css', 'core.js', 'student.js', 'plan.js', 'motion.js', 'manifest.webmanifest', 'school.svg', 'logo.png', 'logo-mark.png', 'festival.webp', 'slogan.webp', 'footer.svg', 'icon-192.png'];
 const FONTS = ['fonts/anek-bengali.woff2', 'fonts/anek-latin.woff2'];
 const STAFF = ['students.js', 'help-desk.js', 'check-in.js', 'marking.js', 'report.html', 'admin.html', 'report.js', 'admin.js', 'super.js', 'approve.js', 'assign.js', 'exams.js', 'sync.js', 'print.js', 'room-editor.js', 'vendor/firebase.js'];
 const LATEST = ['data.json', 'config.js']; // can be edited on GitHub at any time, so ask the network first
@@ -27,7 +27,7 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
 })()));
 
 // Open public pages move to the new version by themselves. The staff pages do not, because someone may be typing there.
-const PUBLIC = ['', 'index.html', 'seat.html', 'help.html'];
+const PUBLIC = ['', 'index.html', 'seat.html', 'help.html', 'team.html'];
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   let old = false;
   for (const k of await caches.keys()) if (k.startsWith('bdmo-') && ![APP, STAFF_CACHE, DATA].includes(k)) { old = true; await caches.delete(k); }

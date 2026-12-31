@@ -67,10 +67,14 @@ try {
   await s.page.click('#lang'); await has(s.page, 'h1', 'Welcome'); await has(s.page, '.credit', 'BdMO Academic Team'); assert.ok(await wide(s.page) <= 0, 'landing page scrolls sideways');
   if (process.env.SHOTS) { await s.page.setViewportSize({ width: 1280, height: 800 }); await s.shot('home-wide'); await s.page.setViewportSize({ width: 390, height: 844 }); }
   await s.page.click('#lang');
-  for (const f of ['report.html', 'admin.html', 'seat.html']) {
-    await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`);
-    if (f !== 'seat.html') { await s.page.click('.brand a'); await s.page.waitForURL('**/index.html'); }
+  // Students see only the seat finder. The staff pages are behind Team login in the menu.
+  assert.equal(await s.page.locator('a[href="report.html"], a[href="admin.html"]').count(), 0); assert.doesNotMatch(await s.page.locator('body').innerText(), /কন্ট্রোল রুম|রুমের হিসাব/); await has(s.page, '#times', 'সকাল ১০:০০');
+  for (const f of ['report.html', 'admin.html']) {
+    await s.page.click('.menu summary'); if (f === 'report.html') { await s.page.waitForTimeout(200); await s.shot('menu'); await s.page.keyboard.press('Escape'); await s.page.locator('.team').waitFor({ state: 'hidden' }); await s.page.click('.menu summary'); await s.page.click('h1'); await s.page.locator('.team').waitFor({ state: 'hidden' }); await s.page.click('.menu summary'); }
+    await s.page.click('.menu .team'); await s.page.waitForURL('**/team.html'); if (f === 'report.html') await s.shot('team', { fullPage: true });
+    await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`); await s.page.click('.brand a'); await s.page.waitForURL('**/index.html');
   }
+  await s.page.click('.door[href="seat.html"]'); await s.page.waitForURL('**/seat.html');
   await s.page.locator('#event b').waitFor();
   await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'তোমার ক্যাটাগরি কোনটি');
   await s.page.click('#result [data-switch=P]'); await has(s.page, '.roomno', 'S 401');
