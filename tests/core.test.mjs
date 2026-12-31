@@ -196,6 +196,11 @@ test('script checking: stacks, corrected marks, arrows and winners', () => {
   put('J~prizes', 'J.wx1', C.winnerText({ place: '2', mark: 6, net: 0, name: '1002' })); put('J~prizes', 'J.wx2', C.winnerText({ place: '1', mark: 7, net: -2, name: '1001' })); put('J~prizes', 'J.wx3', C.winnerText({ place: '1', mark: 7, net: -1, name: '0099' }));
   assert.deepEqual(m().winners.map((w) => w.name), ['0099', '1001', '1002']); assert.equal(m().state, 'done');
   put('J~prizes', 'J.wx2', null); assert.equal(m().winners.length, 2);
+  // The results report: many winners for a prize, what is left, and a lower prize with a higher mark
+  put('J~prizes', 'J.wx4', C.winnerText({ place: '1', mark: 6, net: 0, name: '2001' })); let r = C.results(setup, counts); assert.deepEqual(r.cats.map((x) => x.name), ['Junior']); assert.equal(C.prizeList(r.cats[0])[0].list.length, 2);
+  assert.ok(r.left.some((x) => /2 winners have the mark 6, but the rough check has 1/.test(x)), r.left.join()); put('J~marks', 'J.c6', 2); put('J~marks', 'J.c5', 1); put('J~prizes', 'J.wx3', C.winnerText({ place: '1', mark: 7, net: -1, name: '0099' })); r = C.results(setup, counts); assert.deepEqual(r.left, []);
+  assert.match(C.resultsText(setup, counts), /\nRESULTS\n\nJunior: 3 winners\nChampion \(2\): 0099, 2001\n1st Runner-up \(1\): 1002$/); assert.match(C.winnersCsv(setup, counts), /Junior,Champion,0099,7,-1,7↓\r\n/); assert.match(C.marksCsv(setup, counts), /Junior,"Of these, ↑↑",,,,,1,,,,,\r\n/);
+  put('J~prizes', 'J.wx5', C.winnerText({ place: 'H', mark: 7, net: 0, name: '3001' })); assert.deepEqual(C.results(setup, counts).left, ['Junior: Honorable Mention 3001 has a higher mark than somebody with a better prize']); put('J~prizes', 'J.wx5', null);
   // Marks are not rooms, and the log says them in words
   assert.deepEqual(C.allRooms(setup, counts).map((r) => r.id), ['a', 'b']); assert.equal(C.summarize(setup, counts).conflicts, 0);
   const said = C.countChanges(null, counts['J~marks'], 'Me').join('\n') + C.countChanges(null, counts['J~prizes'], 'Me').join('\n');

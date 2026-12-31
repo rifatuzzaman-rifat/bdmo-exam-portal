@@ -1,10 +1,14 @@
 // Script checking: how many scripts got each mark after every check, the scripts for the second
 // check, and the winners. Only the control room and superadmins have this page.
-import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, roughKey, readRough, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
+import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, markText, markProblems, roughKey, readRough, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
 import { $, paint, timeOf, freeze } from './room-editor.js';
 
 const STATE = { none: ['', 'Not started'], first: ['warn', 'First check'], second: ['warn', 'Second check'], rough: ['warn', 'Rough check'], winners: ['warn', 'Winners left'], done: ['ok', 'Winners saved'] };
 const scripts = (n) => `${n} ${n === 1 ? 'script' : 'scripts'}`;
+
+// The results of all categories, to give to the academic team. Also shown under Print & files.
+export const resultsCard = (store, note) => `<div class="card"><h2>Results report</h2>${store.marksPrivate ? `<p class="quiet">All categories together: marks, cutmarks and every winner. It says "not final" until everything is finished and matches. It has the winners, so send it only to people who may know them.</p>
+  <div class="row"><button class="primary" data-do="p-results">Print or save as PDF</button><button data-do="sendresults">Send as a message</button><button data-do="winnerscsv">Winners for Excel</button><button data-do="markscsv">Marks for Excel</button></div>${note ? `<p class="banner">${esc(note)}</p>` : ''}` : '<p class="quiet">This opens together with Winners, after the new security rules are published in Firebase.</p>'}</div>`;
 
 export function markingDesk(el, store) {
   let cat = null, seen = null, note = '', move = { from: null, to: null, n: '1' }, said = null;
@@ -70,7 +74,9 @@ export function markingDesk(el, store) {
     return `<div class="card"><h2>4. Winners</h2>
       ${ready && m.ranks.length ? `<p class="quiet">To decide the number of prizes, see how many students each line includes. A higher mark always comes first. In the same mark, more up arrows come first and more down arrows last.</p>
       <div class="scroll"><table class="data ranks"><thead><tr><th>Mark</th><th>Scripts</th><th>Students so far</th></tr></thead><tbody>${m.ranks.map((r) => `<tr><th scope="row">${r.mark}${arrowsText(r.net)}</th><td>${r.n}</td><td>${r.sum}</td></tr>`).join('')}</tbody></table></div>` : `<p class="quiet">Fill in the rough check to see how many students each mark includes.</p>`}
-      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name}</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><b>${esc(w.name)}</b><span>${w.mark === null ? '' : `${w.mark}${arrowsText(w.net)}`}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
+      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name} (${list.length})</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><b>${esc(w.name)}</b><span>${markText(w)}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
+      ${m.winners.length ? markProblems({ ...m, received: null, clashes: 0, secondTotal: m.firstTotal, finalTotal: m.finalTotal === null ? null : m.expected }).map((x) => `<p class="banner warn">Check again: ${esc(x)}.</p>`).join('') : ''}
+      <p class="quiet">Every prize can have as many winners as you need. Add them one by one.</p>
       <form data-mk-add class="winadd"><label>Prize<select data-add="place" data-keep="add.place">${Object.entries(PLACES).map(([k, name]) => option(k, add.place, name)).join('')}</select></label>
         <label>Username<input data-add="name" data-keep="add.name" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Numbers only" value="${esc(add.name)}"></label>
         <label>Mark<select data-add="row" data-keep="add.row">${option('', add.row, '–')}${m.rough.map((r) => option(r.key, add.row, `${r.mark}${arrowsText(r.net)}`)).join('')}</select></label>
@@ -79,14 +85,15 @@ export function markingDesk(el, store) {
   }
   const units = () => Object.fromEntries(CATS.map((c) => [c, marking(store.setup, store.counts, c)]));
 
-  function draw() {
+  function draw(sent = '') {
     const all = units();
     cat ||= CATS.find((c) => all[c].used) || CATS[0];
     const m = all[cat];
     paint(el, `<div class="catpick" role="group" aria-label="Category">${CATS.map((c) => `<button class="c-${c}" data-mk-cat="${c}" aria-pressed="${c === cat}"><span>${catMark(c)}${CAT_NAME[c]}</span><small data-live="mk.${c}">${STATE[all[c].state][1]}</small></button>`).join('')}</div>
       <div class="tiles"><div class="tile main"><span>Scripts received in Handover</span><b>${m.received ?? '–'}</b></div><div class="tile"><span>Sent to second check</span><b>${m.sent ?? '–'}</b></div><div class="tile"><span>Winners</span><b>${store.marksPrivate ? m.winners.length : '–'}</b></div></div>
       ${firstCard(m)}${secondCard(m)}${roughCard(m)}${winnersCard(m)}
-      <div class="card"><h2>Print</h2><p class="quiet">One page for ${CAT_NAME[cat]} with every number above.</p><div class="row"><button data-do="p-marks">Marks only</button>${store.marksPrivate ? '<button data-do="p-prizes">Marks and winners</button>' : ''}</div></div>`);
+      ${resultsCard(store, sent)}
+      <div class="card"><h2>Print one category</h2><p class="quiet">One page for ${CAT_NAME[cat]} with every number above.</p><div class="row"><button data-do="p-marks">Marks only</button>${store.marksPrivate ? '<button data-do="p-prizes">Marks and winners</button>' : ''}</div></div>`);
     freeze(el, store.frozen, '[data-mk], [data-mv], [data-add], [data-pile], [data-mk-do], [data-mk-del], [data-mk-add] button');
   }
 

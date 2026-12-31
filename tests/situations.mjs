@@ -78,6 +78,10 @@ await test('script checking goes from the stacks to the winners', async (who) =>
   await p.click('[data-tab=files]'); const file = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); };
   assert.doesNotMatch(await file('[data-do=share]'), /5550001|~marks|~prizes/); assert.match(await file('[data-do=save]'), /5550001/);
   await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /5550001/); await p.click('[data-do=p-prizes]'); assert.match(await p.locator('#print').innerHTML(), /5550001/);
+  // The report of all categories, from both places
+  await p.evaluate(() => { navigator.share = async (x) => { window.shared = x.text; }; }); await p.click('#marks [data-do=sendresults]'); await p.waitForFunction(() => /NOT FINAL[\s\S]*Champion \(1\): 5550001/.test(window.shared));
+  const csv = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); }; assert.match(await csv('#marks [data-do=winnerscsv]'), /Junior,Honorable Mention,5550003,4,2,4↑↑/); assert.match(await csv('#marks [data-do=markscsv]'), /Junior,First check,9,10,8,6,4,0,2,1,0,40/);
+  await p.click('[data-tab=files]'); await p.click('#files [data-do=p-results]'); assert.match(await p.locator('#print').innerHTML(), /Results report[\s\S]*5550003/);
   if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/marks.pdf`, preferCSSPageSize: true });
 });
 await test('script checking works offline, and two people counting the same stack see both numbers', async (who) => {

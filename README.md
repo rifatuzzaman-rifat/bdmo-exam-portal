@@ -139,7 +139,11 @@ After an exam, volunteers bring each room's answer scripts to the control room. 
 3. **Rough check:** sort again by mark and arrows, and type each stack. Marks 0 to 8 without arrows are always there. **Add scripts with arrows** makes a line for any number of arrows, such as 3↑↑ or 3↓. On one script an up and a down arrow cancel out. Arrows never change a mark, so 2 with any number of up arrows still comes after 3 with any number of down arrows. Marks under the cutmark may stay empty.
 4. **Winners:** a table shows how many students each mark includes, then add usernames (numbers only) as Champion, 1st Runner-up, 2nd Runner-up or Honorable Mention.
 
-It works offline and joins like the counts. **Winners stay closed until the newest `firestore.rules` are published**, because older rules let volunteers read every count. **Send file** leaves out script checking. **Save file** and the superadmin's backups keep everything, so do not give those to volunteers. Locking the counts also locks script checking.
+Every prize can have many winners.
+
+**Results report** (in Script checking and in Print & files) covers all categories: print or save as PDF, send as a message, or save the winners and the marks for Excel. It says NOT FINAL and lists why until every category is finished and every total matches. It also warns when a lower prize has a higher mark, or when more winners than scripts have a mark.
+
+Everything is stored in Firebase. It works offline and joins like the counts. **Winners stay closed until the newest `firestore.rules` are published**, because older rules let volunteers read every count. **Send file** leaves out script checking. **Save file** and the superadmin's backups keep everything, so do not give those to volunteers. Locking the counts also locks script checking.
 
 ## Which exam
 On exam day **Live counts**, **Assign rooms** and **Room report** show only the rooms and categories of the last exam that has started. The buttons at the top choose another exam or the whole day. A choice made by hand lasts until the next exam starts. On any other day it shows the whole day. Conflicts of every exam are always shown. A search in Assign rooms or Room report looks at every room.

@@ -1,15 +1,15 @@
 import { createStore } from './sync.js';
-import { sessionsOf, reminders, reportText, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { sessionsOf, reminders, reportText, resultsText, winnersCsv, marksCsv, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, saveTyped, examNow, shareText, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { approvals } from './approve.js';
 import { assignDesk } from './assign.js';
 import { examShown, examChips, chooseExam, catsOf } from './exams.js';
 import { checkIn } from './check-in.js';
-import { markingDesk } from './marking.js';
+import { markingDesk, resultsCard } from './marking.js';
 import { superDesk } from './super.js';
 import { appear } from './motion.js';
-import { finalPage, roomSheets, summaryPages, checkPages, marksPage, printPages } from './print.js';
+import { finalPage, roomSheets, summaryPages, checkPages, marksPage, resultPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
@@ -28,7 +28,7 @@ const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { saveTyped(); if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
 let tab = location.hash === '#superadmin' ? 'super' : location.hash ? 'work' : 'live', filter = 'all', results = [], extra = '0', fillNote = '';
-let sent = '', printExam = 'all'; // printed pages have the whole day, unless somebody chooses one exam here
+let sent = '', gave = '', printExam = 'all'; // printed pages have the whole day, unless somebody chooses one exam here
 let view = '', sendingPlan = 0;
 let draft = null, planMessage = null, sitePlan = null, wasPublished = false;
 
@@ -221,6 +221,7 @@ function drawFiles() {
       ${examChips({ list, v: printExam }, 'print-exam')}<div class="row"><button data-do="p-sum">Summary</button><button data-do="p-mis">Mismatched rooms</button><button data-do="p-check">Handover list</button><button data-do="p-all">All room sheets</button><button data-do="p-blank">Blank room sheets</button></div></div>
     <div class="card"><h2>Final report</h2><p class="quiet">Attendance by category, papers and scripts that do not match, and help requests. It says "not final" until everything is counted. The printed page also has the notes from the rooms, so read them before you share it.</p>
       <div class="row"><button class="primary" data-do="p-final">Print or save as PDF</button><button data-do="sendreport">Send as a message</button></div>${sent ? `<p class="banner">${esc(sent)}</p>` : ''}</div>
+    ${resultsCard(store, gave)}
     <div class="card"><h2>Spreadsheet</h2><div class="row"><button data-do="csv">Save master CSV</button></div></div>
     <div class="card"><h2>Backup and offline files</h2><p class="quiet">Send this file to volunteers who have no internet, and open the files they send back. Opening the same file twice is safe, and settled conflicts stay settled. <b>Send file</b> leaves out script checking. <b>Save file</b> keeps everything, also the winners, so do not give that one to volunteers.</p>
       <div class="row"><button data-do="share">Send file</button><button data-do="save">Save file</button><label class="button">Open files<input type="file" multiple data-import hidden></label></div>
@@ -243,7 +244,7 @@ const draw = redraw(() => {
   if (!named) { $('#help').hidden = true; desk.stop(); dialog.close(); $('dialog#ask').close(); store.work(null); return; }
   drawHelp();
   store.work(myRoom());
-  ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, marks: marks.draw, plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
+  ({ live: drawLive, assign: drawAssign, work: drawWork, check: drawCheck, marks: () => marks.draw(gave), plan: drawPlan, files: drawFiles, super: desk.draw })[tab]();
   const now = `${tab} ${tab === 'work' ? work.id || '' : ''}`;
   if (view && view !== now) appear($(`#${tab}`)); // a new tab or room, not a redraw
   view = now;
@@ -285,6 +286,10 @@ const actions = {
   'p-check': () => printPages(checkPages(store.setup, store.counts, printCats())),
   'p-marks': () => printPages(marksPage(store.setup, store.counts, marks.cat)),
   'p-prizes': () => printPages(marksPage(store.setup, store.counts, marks.cat, true)),
+  'p-results': () => printPages(resultPages(store.setup, store.counts)),
+  async sendresults() { gave = await shareText(resultsText(store.setup, store.counts)); },
+  winnerscsv: () => download(fileName(store, 'winners', 'csv'), winnersCsv(store.setup, store.counts), 'text/csv'),
+  markscsv: () => download(fileName(store, 'marks', 'csv'), marksCsv(store.setup, store.counts), 'text/csv'),
   'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true, cats: printCats() })),
   'p-all': () => printPages(roomSheets(store.setup, store.counts, null, undefined, printCats())),
   'p-blank': () => printPages(roomSheets(store.setup, {}, null, undefined, printCats())),
@@ -298,7 +303,7 @@ document.querySelector('main').addEventListener('click', async (e) => {
   if (b && 'exam' in b.dataset) { chooseExam(store, b.dataset.exam); draw(); return; }
   if (!b || b.closest('#workroom, #askhelp, #super, #join, #approve, #assign')) return; // these handle their own buttons
   const d = b.dataset;
-  if (d.tab) { tab = d.tab; results = []; sent = ''; planMessage = null; draw(); }
+  if (d.tab) { tab = d.tab; results = []; sent = gave = ''; planMessage = null; draw(); }
   else if (d.printExam) { printExam = d.printExam; draw(); }
   else if (d.filter) { filter = d.filter; draw(); }
   else if (d.open !== undefined) { editor.open(d.open); dialog.showModal(); }

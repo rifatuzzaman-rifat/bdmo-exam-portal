@@ -225,8 +225,9 @@ export function marking(setup, counts, cat) {
   const w = counts?.[prizesId(cat)]?.f || {}, at = (x) => ({ 1: 0, 2: 1, 3: 2, H: 3 })[x.place];
   const winners = Object.keys(w).map((k) => ({ key: k.split('.')[1], ...readWinner(regValue(w[k])) })).filter((x) => x.place)
     .sort((x, y) => at(x) - at(y) || byMark(x, y) || cmp(x.name, y.name));
+  const clashes = [f, w].reduce((n, x) => n + Object.values(x).filter(isConflict).length, 0);
   return {
-    cat, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
+    cat, clashes, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
     first, firstTotal, second, secondTotal: addUp(second), cut, sent, rough, final, expected, finalTotal, ranks, winners,
     state: winners.length ? 'done' : finalTotal !== null ? 'winners' : final.some((v) => v !== null) ? 'rough' : sent !== null ? 'second' : first.some((v) => v !== null) ? 'first' : 'none',
   };
@@ -571,6 +572,48 @@ export function reportText(setup, counts, help) {
     ...(f.papers.length ? part('Question papers', l.papers) : ['Question papers: no difference found']), ...part('Answer scripts', l.scripts), ...part('Help requests', l.help)].join('\n');
 }
 
+// Script checking of every category, for the results report. "left" is what stops it from being final.
+const TODO = { none: 'not started', first: 'first check not finished', second: 'rough check not finished', rough: 'rough check not finished' };
+export const markText = (x) => (x.mark === null ? '' : `${x.mark}${arrowsText(x.net)}`);
+export function markProblems(m) {
+  const order = Object.keys(PLACES), known = m.winners.filter((w) => w.mark !== null), out = [];
+  if (m.clashes) out.push(`${m.clashes} ${m.clashes === 1 ? 'number is' : 'numbers are'} in conflict`);
+  if (m.firstTotal !== null && m.received !== null && m.firstTotal !== m.received) out.push(`the first check has ${m.firstTotal} scripts and Handover has ${m.received}`);
+  if (m.secondTotal !== m.firstTotal) out.push(`the total changed from ${m.firstTotal} to ${m.secondTotal} in the second check`);
+  if (m.finalTotal !== null && m.finalTotal !== m.expected) out.push(`the rough check has ${m.finalTotal} scripts, not ${m.expected}`);
+  if (m.finalTotal !== null) for (const r of m.rough) {
+    const n = known.filter((w) => w.mark === r.mark && w.net === r.net).length;
+    if (n > (r.n || 0)) out.push(`${n} ${n === 1 ? 'winner has' : 'winners have'} the mark ${markText(r)}, but the rough check has ${r.n || 0}`);
+  }
+  for (let i = 1; i < order.length; i++) {
+    const better = known.filter((w) => order.indexOf(w.place) < i), here = known.filter((w) => w.place === order[i]), high = here.find((w) => better.some((b) => byMark(w, b) < 0));
+    if (high) out.push(`${PLACES[order[i]]} ${high.name} has a higher mark than somebody with a better prize`);
+  }
+  return out;
+}
+export function results(setup, counts) {
+  const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used)
+    .map((m) => ({ ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, problems: markProblems(m) }));
+  const left = cats.flatMap((m) => [...(m.waiting ? [`${m.name}: ${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.finalTotal === null ? [`${m.name}: ${TODO[m.state] || TODO.rough}`] : m.winners.length ? [] : [`${m.name}: no winners entered`]), ...m.problems.map((x) => `${m.name}: ${x}`)]);
+  return { cats, left: cats.length ? left : ['no scripts yet'] };
+}
+export const prizeList = (m) => Object.entries(PLACES).map(([place, name]) => ({ place, name, list: m.winners.filter((w) => w.place === place) }));
+export function resultsText(setup, counts) {
+  const r = results(setup, counts);
+  return [setup.event.name, [day(setup.event.date, 'en'), setup.event.venue].filter(Boolean).join(', '), ...(r.left.length ? ['RESULTS, NOT FINAL', ...r.left.map((x) => `- ${x}`)] : ['RESULTS']),
+    ...r.cats.flatMap((m) => ['', `${m.name}: ${m.winners.length} ${m.winners.length === 1 ? 'winner' : 'winners'}`, ...prizeList(m).filter((p) => p.list.length).map((p) => `${p.name} (${p.list.length}): ${p.list.map((w) => w.name).join(', ')}`)])].join('\n');
+}
+const csvFile = (lines) => '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+export const winnersCsv = (setup, counts) => csvFile([['Category', 'Prize', 'Username', 'Mark', 'Arrows', 'Mark with arrows'],
+  ...results(setup, counts).cats.flatMap((m) => m.winners.map((w) => [m.name, PLACES[w.place], w.name, w.mark, w.mark === null ? null : w.net, markText(w)]))]);
+export const marksCsv = (setup, counts) => csvFile([['Category', 'Step', ...MARKS.map((i) => `Mark ${i}`), 'Total'],
+  ...results(setup, counts).cats.flatMap((m) => [['First check', m.first, m.firstTotal], ['After second check', m.second, m.secondTotal], ['After rough check', m.final, m.finalTotal], ...arrowRows(m).map((x) => [x.name, x.list, null])].map(([name, list, total]) => [m.name, name, ...list, total]))]);
+// The rough check again, one line for each number of arrows.
+export function arrowRows(m) {
+  const nets = [...new Set(m.rough.map((r) => r.net))].sort((a, b) => b - a);
+  return nets.length < 2 ? [] : nets.map((x) => ({ name: x ? `Of these, ${arrowsText(x)}` : 'Of these, no arrow', list: MARKS.map((i) => m.rough.find((r) => r.mark === i && r.net === x)?.n ?? null) }));
+}
+
 export function masterCsv(setup, counts) {
   const sum = summarize(setup, counts);
   const lines = [['Event', 'Room', 'Location', 'Category', 'Rolls', 'Seats', 'Sent', 'Returned', 'Present', 'Used', 'Unaccounted', 'Sent minus seats', 'Status', 'Conflicting values', 'Notes', 'Last change', 'Changed by', 'Scripts received', 'Scripts minus present', 'Scripts check', 'Scripts brought by', 'Scripts received by']];
@@ -589,7 +632,7 @@ export function masterCsv(setup, counts) {
       ]);
     }
   }
-  return '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  return csvFile(lines);
 }
 
 // ---------------------------------------------------------------------------

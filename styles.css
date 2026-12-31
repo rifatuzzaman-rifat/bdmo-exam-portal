@@ -264,7 +264,7 @@ button[aria-busy=true]:disabled { opacity: .85; }
   #print h1 { font-size: 20pt; } #print h2 { font-size: 12pt; margin: 12pt 0 4pt; } #print small { color: #333; }
   #print table { width: 100%; border-collapse: collapse; margin: 8pt 0; } #print th, #print td { border: .75pt solid #000; padding: 4pt 5pt; text-align: left; vertical-align: top; } #print thead { display: table-header-group; } #print tr { break-inside: avoid; }
   #print ul { margin: 0; padding-left: 14pt; } #print .final .signs { margin-top: 30pt; }
-  #print .tall td { height: 26pt; } #print .hot td { font-weight: 700; }
+  #print .prizes td:first-child { width: 34%; } #print .prizes span { white-space: nowrap; } #print .tall td { height: 26pt; } #print .hot td { font-weight: 700; }
   #print .flag { border: 1.5pt solid #000; padding: 5pt 8pt; margin: 6pt 0; font-weight: 700; }
   #print .lines { height: 70pt; border: .75pt solid #000; }
   #print .signs { display: flex; gap: 18pt; margin-top: 40pt; break-inside: avoid; } #print .signs div { flex: 1; } #print .signs span { display: block; border-top: 1pt solid #000; margin-bottom: 3pt; }
