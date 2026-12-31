@@ -2,8 +2,8 @@ import { day, esc } from './core.js';
 import { getPlan, lastPlan } from './plan.js';
 
 const T = {
-  bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', title: 'গণিত উৎসবে স্বাগতম', other: 'English', s1: 'পরীক্ষার্থী', s2: 'আমার রুম খুঁজি', s3: 'ইউজারনেম (রোল নম্বর) দাও', v2: 'রুমের হিসাব', v3: 'রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব', c2: 'কন্ট্রোল রুম', c3: 'সব রুমের হিসাব ও আসন বিন্যাস', code: 'রুমের হিসাব ও কন্ট্রোল রুমের জন্য অ্যাক্সেস কোড লাগবে।' },
-  en: { by: 'Created by', team: 'BdMO Academic Team', title: 'Welcome to the Math Festival', other: 'বাংলা', s1: 'Students', s2: 'Find my room', s3: 'Enter your username (roll number)', v2: 'Room report', v3: 'Count papers and students in each room', c2: 'Control room', c3: 'All room counts and the seat plan', code: 'The room report and control room need an access code.' },
+  bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম', title: 'গণিত উৎসবে স্বাগতম', other: 'English', s1: 'পরীক্ষার্থী', s2: 'আমার রুম খুঁজি', s3: 'ইউজারনেম (রোল নম্বর) দাও', s4: 'রুম, তলা ও পরীক্ষার সময় দেখো', staff: 'স্বেচ্ছাসেবক ও আয়োজকদের জন্য', v2: 'রুমের হিসাব', v3: 'রুমের প্রশ্নপত্র ও উপস্থিতির হিসাব', c2: 'কন্ট্রোল রুম', c3: 'সব রুমের হিসাব ও আসন বিন্যাস', code: 'ঢুকতে অ্যাক্সেস কোড লাগবে।' },
+  en: { by: 'Created by', team: 'BdMO Academic Team', title: 'Welcome to the Math Festival', other: 'বাংলা', s1: 'Students', s2: 'Find my room', s3: 'Enter your username (roll number)', s4: 'See your room, floor and exam time', staff: 'For volunteers and organisers', v2: 'Room report', v3: 'Count papers and students in each room', c2: 'Control room', c3: 'All room counts and the seat plan', code: 'You need an access code to enter.' },
 };
 let lang = 'bn', plan = lastPlan();
 try { if (localStorage.getItem('bdmo.lang') === 'en') lang = 'en'; } catch { /* private mode */ }
