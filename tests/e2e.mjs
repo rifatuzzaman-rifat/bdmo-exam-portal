@@ -1,5 +1,6 @@
 // Drives the real pages in Chromium against the Firebase emulators.
 // Run with: npm run test:e2e   (screenshots go to SHOTS if it is set)
+import { wholeDay } from './whole-day.mjs';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
@@ -27,6 +28,7 @@ async function device(name, { live = true, width = 390, height = 844 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, acceptDownloads: true });
   if (live) await ctx.addInitScript(() => localStorage.setItem('bdmo.emulator', '1'));
   await ctx.addInitScript(() => { window.print = () => { window.printed = document.querySelector('#print').innerText; }; });
+  await wholeDay(ctx);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
