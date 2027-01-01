@@ -1,15 +1,21 @@
 // Script checking: how many scripts got each mark after every check, the scripts for the second
 // check, and the winners. Only the control room and superadmins have this page.
-import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, markText, markProblems, roughKey, readRough, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
+import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, markText, markProblems, roughKey, readRough, marksId, prizesId, marking, results, DONE, doneText, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
 import { $, paint, timeOf, freeze } from './room-editor.js';
 import { classOf } from './names.js';
 
 const STATE = { none: ['', 'Not started'], first: ['warn', 'First check'], second: ['warn', 'Second check'], rough: ['warn', 'Rough check'], winners: ['warn', 'Winners left'], done: ['ok', 'Winners saved'] };
 const scripts = (n) => `${n} ${n === 1 ? 'script' : 'scripts'}`;
 
-// The results of all categories, to give to the academic team. Also shown under Print & files.
-export const resultsCard = (store, note) => `<div class="card"><h2>Results report</h2>${store.marksPrivate ? `<p class="quiet">All categories together: marks, cutmarks and every winner. It says "not final" until everything is finished and matches. It has the winners, so send it only to people who may know them.</p>
-  <div class="row"><button class="primary" data-do="p-results">Print or save as PDF</button><button data-do="sendresults">Send as a message</button><button data-do="winnerscsv">Winners for Excel</button><button data-do="markscsv">Marks for Excel</button></div>${note ? `<p class="banner">${esc(note)}</p>` : ''}` : '<p class="quiet">This opens together with Winners, after the new security rules are published in Firebase.</p>'}</div>`;
+// The results, each category on its own or all together. Also shown under Print & files.
+export function resultsCard(store, note) {
+  if (!store.marksPrivate) return '<div class="card"><h2>Results report</h2><p class="quiet">This opens together with Winners, after the new security rules are published in Firebase.</p></div>';
+  const r = results(store.setup, store.counts), buttons = (c, name) => `<div class="row"><button ${c ? `data-do="p-result" data-cat="${c}"` : 'class="primary" data-do="p-results"'} aria-label="Print ${name}">Print or PDF</button><button data-do="sendresults" ${c ? `data-cat="${c}"` : ''} aria-label="Send ${name}">Send</button></div>`;
+  return `<div class="card"><h2>Results report</h2><p class="quiet">Each category becomes final on its own, so you can give its results without waiting for the others. The reports have the winners, so send them only to people who may know them.</p>
+  <ul class="reslist">${r.cats.map((m) => `<li><div><b>${catMark(m.cat)}${m.name}</b> <span class="pill ${m.isFinal ? 'ok' : 'warn'}">${m.isFinal ? 'Final' : 'Not final'}</span><small>${m.isFinal ? `${m.winners.length} ${m.winners.length === 1 ? 'winner' : 'winners'}` : esc(m.left.join('; '))}</small></div>${buttons(m.cat, m.name)}</li>`).join('')}
+  <li class="whole"><div><b>All categories together</b><small>${r.cats.filter((m) => m.isFinal).length} of ${r.cats.length} final. One page that compares them, then a page for each category.</small></div>${buttons('', 'all categories')}</li></ul>
+  <div class="row"><button data-do="winnerscsv">Winners for Excel</button><button data-do="markscsv">Marks for Excel</button></div>${note ? `<p class="banner">${esc(note)}</p>` : ''}</div>`;
+}
 
 // The student behind a winner's username, or why nothing can be shown.
 const whoLine = (x) => { const about = x.who && [x.who.n, classOf(x.who), x.who.d].filter(Boolean).map(esc).join(', ');
@@ -88,7 +94,15 @@ export function markingDesk(el, store, names) {
         <label>Username<input data-add="name" data-keep="add.name" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Numbers only" value="${esc(add.name)}"></label>
         <label>Mark<select data-add="row" data-keep="add.row">${option('', add.row, '–')}${m.rough.map((r) => option(r.key, add.row, `${r.mark}${arrowsText(r.net)}`)).join('')}</select></label>
         ${typedName() ? `<p class="typed">${whoLine(names.get(cat, typedName()))}</p>` : ''}<button class="primary">Add winner</button></form>
-      <p class="quiet">Only the control room and superadmins can see this list.</p></div>`;
+      <p class="quiet">Only the control room and superadmins can see this list.</p>${finish(m)}</div>`;
+  }
+  // The last step. The category is then final, whatever the other categories are doing.
+  function finish(m) {
+    const r = results(store.setup, store.counts).cats.find((x) => x.cat === cat);
+    if (!r || !m.winners.length) return '';
+    if (r.isFinal) return `<div class="banner good"><b>${r.name} is final.</b> You can give its results now. If you change a winner, press Finish again.<div class="row"><button class="primary" data-do="p-result" data-cat="${cat}">Print ${r.name} results</button></div></div>`;
+    if (!r.ready) return `<p class="banner warn"><b>Before ${r.name} can be final:</b> ${esc(r.left.join('; '))}.</p>`;
+    return `<div class="banner"><b>${m.reopened ? 'The winners changed after Finish was pressed.' : 'Is every winner in the list?'}</b> Then finish ${r.name}. You do not need to wait for the other categories.<div class="row"><button class="primary" data-mk-do="finish">Finish ${r.name}</button></div></div>`;
   }
   // The username in the box, once somebody stopped typing it.
   let settled = '', wait;
@@ -96,14 +110,14 @@ export function markingDesk(el, store, names) {
   const units = () => Object.fromEntries(CATS.map((c) => [c, marking(store.setup, store.counts, c)]));
 
   function draw(sent = '') {
-    const all = units();
+    const all = units(), isFinal = new Set(results(store.setup, store.counts).cats.filter((x) => x.isFinal).map((x) => x.cat));
     cat ||= CATS.find((c) => all[c].used) || CATS[0];
     const m = all[cat];
-    paint(el, `<div class="catpick" role="group" aria-label="Category">${CATS.map((c) => `<button class="c-${c}" data-mk-cat="${c}" aria-pressed="${c === cat}"><span>${catMark(c)}${CAT_NAME[c]}</span><small data-live="mk.${c}">${STATE[all[c].state][1]}</small></button>`).join('')}</div>
+    paint(el, `<div class="catpick" role="group" aria-label="Category">${CATS.map((c) => `<button class="c-${c}" data-mk-cat="${c}" aria-pressed="${c === cat}"><span>${catMark(c)}${CAT_NAME[c]}</span><small data-live="mk.${c}">${isFinal.has(c) ? 'Final' : STATE[all[c].state][1]}</small></button>`).join('')}</div>
       <div class="tiles"><div class="tile main"><span>Scripts received in Handover</span><b>${m.received ?? '–'}</b></div><div class="tile"><span>Sent to second check</span><b>${m.sent ?? '–'}</b></div><div class="tile"><span>Winners</span><b>${store.marksPrivate ? m.winners.length : '–'}</b></div></div>
       ${firstCard(m)}${secondCard(m)}${roughCard(m)}${winnersCard(m)}
       ${resultsCard(store, sent)}
-      <div class="card"><h2>Print one category</h2><p class="quiet">One page for ${CAT_NAME[cat]} with every number above.</p><div class="row"><button data-do="p-marks">Marks only</button>${store.marksPrivate ? '<button data-do="p-prizes">Marks and winners</button>' : ''}</div></div>`);
+      <div class="card"><h2>Marks without winners</h2><p class="quiet">One page with the numbers of ${CAT_NAME[cat]}, safe to show to anybody in the room.</p><div class="row"><button data-do="p-marks">Print marks only</button></div></div>`);
     freeze(el, store.frozen, '[data-mk], [data-mv], [data-add], [data-pile], [data-mk-do], [data-mk-del], [data-mk-add] button');
   }
 
@@ -179,7 +193,8 @@ export function markingDesk(el, store, names) {
     else if (d.mkDel) {
       const key = `${cat}.${d.mkDel}`, w = marking(store.setup, store.counts, cat).winners.find((x) => x.key === d.mkDel);
       if (w && confirm(`Remove ${w.name} from the winners?`)) store.setValue(prizesId(cat), key, null, idsOf(store.room(prizesId(cat)).f[key]));
-    } else if (d.mkDo === 'zero') { for (const i of MARKS) if (regValue(reg(`a${i}`)) === null && !isConflict(reg(`a${i}`))) put(`a${i}`, 0); }
+    } else if (d.mkDo === 'finish') { const key = `${cat}.${DONE}`; store.setValue(prizesId(cat), key, doneText(marking(store.setup, store.counts, cat).winners), idsOf(store.room(prizesId(cat)).f[key])); }
+    else if (d.mkDo === 'zero') { for (const i of MARKS) if (regValue(reg(`a${i}`)) === null && !isConflict(reg(`a${i}`))) put(`a${i}`, 0); }
     else if (d.mkDo === 'zero-rough') { const m = marking(store.setup, store.counts, cat); for (const r of m.rough) if (r.n === null && r.mark >= m.cut && !isConflict(reg(r.key))) put(r.key, 0); }
     else if (d.mkDo === 'move') {
       const m = marking(store.setup, store.counts, cat), from = +d.from, to = +d.to, n = +toLatinDigits(move.n).trim();

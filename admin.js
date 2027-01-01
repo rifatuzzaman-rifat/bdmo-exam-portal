@@ -10,7 +10,7 @@ import { markingDesk, resultsCard } from './marking.js';
 import { winnerNames } from './names.js';
 import { superDesk } from './super.js';
 import { appear } from './motion.js';
-import { finalPage, roomSheets, summaryPages, checkPages, marksPage, resultPages, printPages } from './print.js';
+import { finalPage, roomSheets, summaryPages, checkPages, marksPage, resultPage, resultPages, printPages } from './print.js';
 
 const store = createStore({ page: 'control' });
 const dialog = $('dialog#room');
@@ -293,9 +293,9 @@ const actions = {
   async sendreport() { sent = await shareText(reportText(store.setup, store.counts, store.help)); },
   'p-check': () => printPages(checkPages(store.setup, store.counts, printCats())),
   'p-marks': () => printPages(marksPage(store.setup, store.counts, marks.cat)),
-  async 'p-prizes'() { const cat = marks.cat, get = await withNames([cat]); printPages(marksPage(store.setup, store.counts, cat, true, get)); },
+  async 'p-result'({ cat }) { const get = await withNames([cat]); printPages(resultPage(store.setup, store.counts, cat, get)); },
   async 'p-results'() { const get = await withNames(CATS); printPages(resultPages(store.setup, store.counts, get)); },
-  async sendresults() { gave = await shareText(resultsText(store.setup, store.counts)); },
+  async sendresults({ cat }) { gave = await shareText(resultsText(store.setup, store.counts, cat)); },
   winnerscsv: () => download(fileName(store, 'winners', 'csv'), winnersCsv(store.setup, store.counts), 'text/csv'),
   markscsv: () => download(fileName(store, 'marks', 'csv'), marksCsv(store.setup, store.counts), 'text/csv'),
   'p-mis': () => printPages(summaryPages(store.setup, store.counts, { onlyMismatched: true, cats: printCats() })),
@@ -317,7 +317,7 @@ document.querySelector('main').addEventListener('click', async (e) => {
   else if (d.open !== undefined) { if (d.for) chooseExam(store, d.for); editor.open(d.open); dialog.showModal(); }
   else if (d.pick) store.setValue(d.room, d.pick, d.v === '' ? null : +d.v, d.seen.split(' '));
   else if (d.del) { draft.rooms.splice(+d.del, 1); dirty = true; draw(); }
-  else if (d.do) { await actions[d.do](); draw(); }
+  else if (d.do) { await actions[d.do](d); draw(); }
 });
 document.querySelector('main').addEventListener('input', (e) => {
   const d = e.target.dataset;

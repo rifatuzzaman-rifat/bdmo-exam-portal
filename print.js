@@ -73,34 +73,43 @@ export function checkPages(setup, counts, cats = CATS) {
     ${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
 }
 
-// Winners of one category with their names. Without the student list, or without internet, null: then only usernames are printed.
-function namedWinners(m, get) {
-  const all = new Map(m.winners.map((w) => [w, get?.(m.cat, w.name) || {}]));
-  if (![...all.values()].some((x) => x.who || x.state === 'none')) return null;
-  const odd = m.winners.map((w) => [w, all.get(w)]).filter(([, x]) => x.state !== 'ok');
-  return `<table class="named"><thead><tr><th>Prize</th><th>Username</th><th>Name</th><th>Class</th><th>District</th><th>Mark</th></tr></thead><tbody>${m.winners.map((w) => { const { who } = all.get(w); return `<tr><td>${PLACES[w.place]}</td><td>${esc(w.name)}</td><td>${esc(who?.n || '–')}</td><td>${esc(classOf(who) || '–')}</td><td>${esc(who?.d || '–')}</td><td>${markText(w)}</td></tr>`; }).join('')}</tbody></table>
-    ${odd.map(([w, x]) => `<p><b>Check ${esc(w.name)}:</b> ${x.state === 'other' ? `this username is in ${CAT_NAME[x.cat]}, not ${CAT_NAME[m.cat]}` : x.state === 'none' ? 'not in the student list' : 'the name could not be loaded'}.</p>`).join('')}`;
+// The winners of one category, prize by prize. Names come from the student list. Without the list, or without
+// internet, only usernames are printed.
+function winnersTable(m, get) {
+  const all = new Map(m.winners.map((w) => [w, get?.(m.cat, w.name) || {}])), named = [...all.values()].some((x) => x.who || x.state === 'none');
+  const note = (x) => (x.state === 'ok' ? '' : `<small>Check: ${x.state === 'other' ? `this username is in ${CAT_NAME[x.cat]}` : x.state === 'none' ? 'not in the student list' : 'the name could not be loaded'}</small>`);
+  const cols = named ? ['', 'Username', 'Name', 'Class', 'District', 'Mark'] : ['', 'Username', 'Mark'];
+  return `<table class="win${named ? ' named' : ''}"><thead><tr>${cols.map((x) => `<th>${x}</th>`).join('')}</tr></thead>${prizeList(m).filter((p) => p.list.length).map((p) => `<tbody><tr class="prize"><th colspan="${cols.length}">${p.name} <span>${p.list.length}</span></th></tr>${p.list.map((w, i) => { const x = all.get(w), { who } = x; return `<tr><td>${i + 1}</td><td><b>${esc(w.name)}</b></td>${named ? `<td>${esc(who?.n || '')}${note(x)}</td><td>${esc(classOf(who) || '–')}</td><td>${esc(who?.d || '–')}</td>` : ''}<td>${markText(w)}</td></tr>`; }).join('')}</tbody>`).join('')}</table>`;
+}
+function marksTable(m) {
+  const line = (name, list, total) => `<tr><td>${name}</td>${list.map((v) => `<td>${n(v)}</td>`).join('')}<td><b>${n(total)}</b></td></tr>`;
+  return `<table class="nums"><thead><tr><th>Mark</th>${MARKS.map((i) => `<th>${i}</th>`).join('')}<th>Total</th></tr></thead><tbody>${line('First check', m.first, m.firstTotal)}${line('After second check', m.second, m.secondTotal)}${line('After rough check', m.final, m.finalTotal)}${arrowRows(m).map((x) => line(x.name, x.list, null)).join('')}</tbody></table>`;
 }
 
-// Script checking for one category. The winners are printed only when asked for.
-export function marksPage(setup, counts, cat, prizes = false, get = null) {
-  const m = marking(setup, counts, cat), line = (name, list, total) => `<tr><td>${name}</td>${list.map((v) => `<td>${n(v)}</td>`).join('')}<td><b>${n(total)}</b></td></tr>`;
+// Script checking for one category, without the winners.
+export function marksPage(setup, counts, cat) {
+  const m = marking(setup, counts, cat);
   return `<article>${head(setup, 'Script checking')}<h1>${CAT_NAME[cat]}</h1><p>Scripts received in Handover: <b>${m.received ?? 'not entered'}</b>. Cutmark: <b>${m.cut ?? 'not set'}</b>.${m.sent === null ? '' : ` Sent to the second check: <b>${m.sent}</b>.`}</p>
-    ${markProblems(m).map((x) => `<p class="flag">Check again: ${esc(x)}.</p>`).join('')}
-    <table><thead><tr><th>Mark</th>${MARKS.map((i) => `<th>${i}</th>`).join('')}<th>Total</th></tr></thead><tbody>${line('First check', m.first, m.firstTotal)}${line('After second check', m.second, m.secondTotal)}${line('After rough check', m.final, m.finalTotal)}${arrowRows(m).map((x) => line(x.name, x.list, null)).join('')}</tbody></table>
-    ${prizes ? `<h2>Winners</h2>${m.winners.length ? namedWinners(m, get) || `<table><thead><tr><th>Prize</th><th>Username</th><th>Mark</th></tr></thead><tbody>${m.winners.map((w) => `<tr><td>${PLACES[w.place]}</td><td>${esc(w.name)}</td><td>${markText(w)}</td></tr>`).join('')}</tbody></table>` : '<p>None entered.</p>'}` : ''}
-    ${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
+    ${markProblems(m).map((x) => `<p class="flag">Check again: ${esc(x)}.</p>`).join('')}${marksTable(m)}${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
 }
 
-// Results of every category: one page with the numbers and all winners, then one page for each category.
+const band = (title, state, ok) => `<div class="band"><h1>${title}</h1><b class="${ok ? 'yes' : ''}">${state}</b></div>`;
+const facts = (list) => `<div class="facts">${list.map(([name, v]) => `<div><b>${v ?? '–'}</b>${name}</div>`).join('')}</div>`;
+const leftBox = (title, list) => (list.length ? `<div class="left"><b>${title}</b><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
+const categoryResult = (setup, m, get) => `<article class="result r-${m.cat}">${head(setup, 'Results')}${band(m.name, m.isFinal ? 'FINAL' : 'NOT FINAL', m.isFinal)}
+    ${leftBox('Still to do', m.left)}${facts([['Present', m.present], ['Scripts', m.received], ['Cutmark', m.cut], ['Second check', m.sent], ['Winners', m.winners.length]])}
+    <h2>Winners</h2>${m.winners.length ? winnersTable(m, get) : '<p>None entered.</p>'}<div class="keep"><h2>Script checking</h2>${marksTable(m)}</div>${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
+// Results of one category, as soon as it is finished.
+export const resultPage = (setup, counts, cat, get = null) => { const m = results(setup, counts).cats.find((x) => x.cat === cat); return m ? categoryResult(setup, m, get) : marksPage(setup, counts, cat); };
+// Results of all categories: one page that compares them, then the page of each category.
 export function resultPages(setup, counts, get = null) {
-  const r = results(setup, counts), named = new Map(r.cats.map((m) => [m, namedWinners(m, get)]));
-  return `<article class="final">${head(setup, 'Results report')}<h1>Results</h1><p>${esc(day(setup.event.date, 'en'))}</p>
-    ${r.left.length ? `<div class="flag">NOT FINAL<ul>${r.left.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-    <table><thead><tr><th>Category</th><th>Present</th><th>Scripts</th><th>Cutmark</th><th>Second check</th>${prizeList({ winners: [] }).map((p) => `<th>${p.name}</th>`).join('')}<th>All winners</th></tr></thead><tbody>
-    ${r.cats.map((m) => `<tr><td>${m.name}</td><td>${n(m.present)}</td><td>${n(m.received)}</td><td>${n(m.cut)}</td><td>${n(m.sent)}</td>${prizeList(m).map((p) => `<td>${p.list.length}</td>`).join('')}<td><b>${m.winners.length}</b></td></tr>`).join('')}</tbody></table>
-    <h2>Winners</h2>${r.cats.map((m) => !m.winners.length ? `<p>${m.name}: none entered.</p>` : named.get(m) ? `<h3>${m.name}</h3>${named.get(m)}` : `<table class="prizes"><thead><tr><th colspan="2">${m.name}</th></tr></thead><tbody>${prizeList(m).filter((p) => p.list.length).map((p) => `<tr><td>${p.name} (${p.list.length})</td><td>${p.list.map((w) => `<span>${esc(w.name)}${w.mark === null ? '' : ` <small>(${markText(w)})</small>`}</span>`).join(', ')}</td></tr>`).join('')}</tbody></table>`).join('')}
-    ${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>${r.cats.filter((m) => m.state !== 'none').map((m) => marksPage(setup, counts, m.cat, true, get)).join('')}`;
+  const r = results(setup, counts), sum = (f) => (r.cats.some((m) => f(m) === null) ? null : r.cats.reduce((a, m) => a + f(m), 0)), ready = r.cats.filter((m) => m.isFinal).length;
+  const prizes = prizeList({ winners: [] });
+  return `<article class="result">${head(setup, 'Results report')}${band('All categories', r.isFinal ? 'FINAL' : `${ready} of ${r.cats.length} final`, r.isFinal)}
+    ${facts([['Present', sum((m) => m.present)], ['Scripts', sum((m) => m.received)], ['Second check', sum((m) => m.sent)], ['Winners', sum((m) => m.winners.length)]])}
+    <table class="nums"><thead><tr><th>Category</th><th>Present</th><th>Scripts</th><th>Cutmark</th><th>Second check</th>${prizes.map((p) => `<th>${p.name}</th>`).join('')}<th>All winners</th><th>Result</th></tr></thead><tbody>
+    ${r.cats.map((m) => `<tr><td><b>${m.name}</b></td><td>${n(m.present)}</td><td>${n(m.received)}</td><td>${n(m.cut)}</td><td>${n(m.sent)}</td>${prizeList(m).map((p) => `<td>${p.list.length}</td>`).join('')}<td><b>${m.winners.length}</b></td><td>${m.isFinal ? '<b>Final</b>' : 'Not final'}</td></tr>`).join('')}</tbody></table>
+    ${leftBox('Still to do', r.left)}${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>${r.cats.filter((m) => m.state !== 'none').map((m) => categoryResult(setup, m, get)).join('')}`;
 }
 
 export function printPages(html) {
