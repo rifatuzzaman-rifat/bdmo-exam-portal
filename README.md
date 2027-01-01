@@ -215,3 +215,7 @@ npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 ## Guide videos
 
 `student-guide.mp4` is on the student page and `volunteer-guide.mp4` on the volunteer page. They are public, so never show a code or a real student in them. Nothing downloads until somebody opens the video, and it needs internet. To replace one, upload a new file with the same name, 720 pixels wide and as small as possible, and change the length and size written in `seat.html`, `student.js` or `report.html`.
+
+## Counting visits
+
+`visits.js` counts visits to the home page and the student page with Vercel Web Analytics. Turn it on once in Vercel under Analytics, then see the numbers there. The free plan counts 50,000 page views a month and then pauses. It never charges. The team pages and the GitHub Pages address are not counted.
