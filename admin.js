@@ -1,5 +1,5 @@
 import { createStore } from './sync.js';
-import { sessionsOf, reminders, reportText, resultsText, winnersCsv, marksCsv, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
+import { marking, sessionsOf, reminders, reportText, resultsText, winnersCsv, marksCsv, clock, checkIns, checkId, catChecked, allRooms, whoIsWorking, CATS, catMark, CAT_NAME, FIELD_NAME, summarize, masterCsv, publicPlan, planFromFile, parseRanges, formatRanges, roomIdFor, checkPlan, catHasNumbers, roomHasData, calcRow, regValue, isConflict, esc, stamp, toLatinDigits } from './core.js';
 import { $, redraw, paint, roomEditor, roomPicker, drawStatus, joinCard, saveBackup, shareBackup, importFiles, offlineReady, freeze, saveTyped, examNow, shareText, download, fileName, signed, shown, timeOf } from './room-editor.js';
 import { helpDesk, askHelp } from './help-desk.js';
 import { approvals } from './approve.js';
@@ -7,6 +7,7 @@ import { assignDesk } from './assign.js';
 import { examShown, examChips, chooseExam, catsOf } from './exams.js';
 import { checkIn } from './check-in.js';
 import { markingDesk, resultsCard } from './marking.js';
+import { winnerNames } from './names.js';
 import { superDesk } from './super.js';
 import { appear } from './motion.js';
 import { finalPage, roomSheets, summaryPages, checkPages, marksPage, resultPages, printPages } from './print.js';
@@ -23,7 +24,10 @@ const drawWorkRooms = roomPicker($('#workrooms'), store);
 const drawAsk = askHelp($('#askhelp'), $('dialog#ask'), store, () => work.id, { control: true });
 const drawAssign = assignDesk($('#assign'), store);
 const drawCheck = checkIn($('#check'), store);
-const marks = markingDesk($('#marks'), store);
+const names = winnerNames(() => { if (tab === 'marks') draw(); });
+const marks = markingDesk($('#marks'), store, names);
+// The winners' names, looked up before they are printed.
+const withNames = async (cats) => { await names.ready(cats.flatMap((c) => marking(store.setup, store.counts, c).winners.map((w) => [c, w.name]))); return names.get; };
 const desk = superDesk($('#super'), store, { livePlan: () => sitePlan, published: (p) => { sitePlan = p; wasPublished = true; }, updateStudents: () => updateStudents() });
 work.onClose = () => { location.hash = ''; };
 addEventListener('hashchange', () => { saveTyped(); if (location.hash === '#superadmin') tab = 'super'; else if (location.hash) tab = 'work'; draw(); scrollTo(0, 0); });
@@ -289,8 +293,8 @@ const actions = {
   async sendreport() { sent = await shareText(reportText(store.setup, store.counts, store.help)); },
   'p-check': () => printPages(checkPages(store.setup, store.counts, printCats())),
   'p-marks': () => printPages(marksPage(store.setup, store.counts, marks.cat)),
-  'p-prizes': () => printPages(marksPage(store.setup, store.counts, marks.cat, true)),
-  'p-results': () => printPages(resultPages(store.setup, store.counts)),
+  async 'p-prizes'() { const cat = marks.cat, get = await withNames([cat]); printPages(marksPage(store.setup, store.counts, cat, true, get)); },
+  async 'p-results'() { const get = await withNames(CATS); printPages(resultPages(store.setup, store.counts, get)); },
   async sendresults() { gave = await shareText(resultsText(store.setup, store.counts)); },
   winnerscsv: () => download(fileName(store, 'winners', 'csv'), winnersCsv(store.setup, store.counts), 'text/csv'),
   markscsv: () => download(fileName(store, 'marks', 'csv'), marksCsv(store.setup, store.counts), 'text/csv'),

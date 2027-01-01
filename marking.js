@@ -2,6 +2,7 @@
 // check, and the winners. Only the control room and superadmins have this page.
 import { CATS, CAT_NAME, catMark, MARKS, MAX_COUNT, PLACES, arrowsText, markText, markProblems, roughKey, readRough, marksId, prizesId, marking, winnerText, isConflict, regValue, esc, uid, toLatinDigits } from './core.js';
 import { $, paint, timeOf, freeze } from './room-editor.js';
+import { classOf } from './names.js';
 
 const STATE = { none: ['', 'Not started'], first: ['warn', 'First check'], second: ['warn', 'Second check'], rough: ['warn', 'Rough check'], winners: ['warn', 'Winners left'], done: ['ok', 'Winners saved'] };
 const scripts = (n) => `${n} ${n === 1 ? 'script' : 'scripts'}`;
@@ -10,7 +11,13 @@ const scripts = (n) => `${n} ${n === 1 ? 'script' : 'scripts'}`;
 export const resultsCard = (store, note) => `<div class="card"><h2>Results report</h2>${store.marksPrivate ? `<p class="quiet">All categories together: marks, cutmarks and every winner. It says "not final" until everything is finished and matches. It has the winners, so send it only to people who may know them.</p>
   <div class="row"><button class="primary" data-do="p-results">Print or save as PDF</button><button data-do="sendresults">Send as a message</button><button data-do="winnerscsv">Winners for Excel</button><button data-do="markscsv">Marks for Excel</button></div>${note ? `<p class="banner">${esc(note)}</p>` : ''}` : '<p class="quiet">This opens together with Winners, after the new security rules are published in Firebase.</p>'}</div>`;
 
-export function markingDesk(el, store) {
+// The student behind a winner's username, or why nothing can be shown.
+const whoLine = (x) => { const about = x.who && [x.who.n, classOf(x.who), x.who.d].filter(Boolean).map(esc).join(', ');
+  return x.state === 'ok' ? `<small>${about}</small>` : x.state === 'asking' ? '<small>Looking for the name…</small>'
+    : x.state === 'other' ? `<small class="odd"><b>This username is in ${CAT_NAME[x.cat]}:</b> ${about}</small>`
+      : x.state === 'none' ? '<small class="odd"><b>Not in the student list.</b> Check the number on the script.</small>' : '<small>Name not available now</small>'; };
+
+export function markingDesk(el, store, names) {
   let cat = null, seen = null, note = '', move = { from: null, to: null, n: '1' }, said = null;
   const blank = () => ({ place: '1', name: '', row: '' });
   const emptyPile = (mark = null) => ({ mark, up: '', down: '', n: '' });
@@ -74,15 +81,18 @@ export function markingDesk(el, store) {
     return `<div class="card"><h2>4. Winners</h2>
       ${ready && m.ranks.length ? `<p class="quiet">To decide the number of prizes, see how many students each line includes. A higher mark always comes first. In the same mark, more up arrows come first and more down arrows last.</p>
       <div class="scroll"><table class="data ranks"><thead><tr><th>Mark</th><th>Scripts</th><th>Students so far</th></tr></thead><tbody>${m.ranks.map((r) => `<tr><th scope="row">${r.mark}${arrowsText(r.net)}</th><td>${r.n}</td><td>${r.sum}</td></tr>`).join('')}</tbody></table></div>` : `<p class="quiet">Fill in the rough check to see how many students each mark includes.</p>`}
-      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name} (${list.length})</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><b>${esc(w.name)}</b><span>${markText(w)}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
+      ${Object.entries(PLACES).map(([k, name]) => { const list = m.winners.filter((w) => w.place === k); return list.length ? `<h3>${name} (${list.length})</h3><ul class="winners">${list.map((w) => `<li data-in="${w.key}"><div><b>${esc(w.name)}</b>${whoLine(names.get(cat, w.name))}</div><span>${markText(w)}</span><button class="link" data-mk-del="${w.key}">Remove</button></li>`).join('')}</ul>` : ''; }).join('')}
       ${m.winners.length ? markProblems({ ...m, received: null, clashes: 0, secondTotal: m.firstTotal, finalTotal: m.finalTotal === null ? null : m.expected }).map((x) => `<p class="banner warn">Check again: ${esc(x)}.</p>`).join('') : ''}
       <p class="quiet">Every prize can have as many winners as you need. Add them one by one.</p>
       <form data-mk-add class="winadd"><label>Prize<select data-add="place" data-keep="add.place">${Object.entries(PLACES).map(([k, name]) => option(k, add.place, name)).join('')}</select></label>
         <label>Username<input data-add="name" data-keep="add.name" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Numbers only" value="${esc(add.name)}"></label>
         <label>Mark<select data-add="row" data-keep="add.row">${option('', add.row, '–')}${m.rough.map((r) => option(r.key, add.row, `${r.mark}${arrowsText(r.net)}`)).join('')}</select></label>
-        <button class="primary">Add winner</button></form>
+        ${typedName() ? `<p class="typed">${whoLine(names.get(cat, typedName()))}</p>` : ''}<button class="primary">Add winner</button></form>
       <p class="quiet">Only the control room and superadmins can see this list.</p></div>`;
   }
+  // The username in the box, once somebody stopped typing it.
+  let settled = '', wait;
+  const typedName = () => { const t = toLatinDigits(add.name).trim(); return t && t === settled ? t : ''; };
   const units = () => Object.fromEntries(CATS.map((c) => [c, marking(store.setup, store.counts, c)]));
 
   function draw(sent = '') {
@@ -139,6 +149,11 @@ export function markingDesk(el, store) {
     const d = e.target.dataset;
     if (d.mv) { move[d.mv] = d.mv === 'n' ? e.target.value : +e.target.value; note = ''; if (d.mv !== 'n') draw(); }
     if (d.add) add[d.add] = e.target.value;
+    if (d.add === 'name') {
+      clearTimeout(wait);
+      if (settled) { settled = ''; draw(); }
+      wait = setTimeout(() => { const t = toLatinDigits(add.name).trim(); if (/^\d{6,9}$/.test(t)) { settled = t; draw(); } }, 500);
+    }
     if (d.pile) { pile[d.pile] = d.pile === 'mark' ? +e.target.value : e.target.value; said = null; draw(); }
   });
   el.addEventListener('submit', (e) => {

@@ -86,6 +86,33 @@ await test('script checking goes from the stacks to the winners', async (who) =>
   await p.click('[data-tab=files]'); await p.click('#files [data-do=p-results]'); assert.match(await p.locator('#print').innerHTML(), /Results report[\s\S]*5550003/);
   if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/marks.pdf`, preferCSSPageSize: true });
 });
+// All names are invented.
+await test('winners show the name, class and district, and a wrong username is noticed', async (who) => {
+  const live = (path, v) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo`, { method: 'PUT', headers: { authorization: 'Bearer owner' }, body: JSON.stringify(v) });
+  const open = await fetch('http://127.0.0.1:9000/.settings/rules.json?ns=demo-bdmo', { method: 'PUT', headers: { authorization: 'Bearer owner' }, body: JSON.stringify({ rules: { studentsInfo: { '.read': true }, students: { $id: { '.read': true } } } }) }); assert.ok(open.ok);
+  await live('students', { 'P-700001': { n: 'Anika Test & Co', c: 'Class 5', d: 'Dhaka', v: 'Dhaka' }, 'J-700002': { n: 'Karim Sample', c: '7', d: 'Narsingdi', v: 'Dhaka' } }); await live('studentsInfo', { at: 1, count: 2, districts: 'Dhaka' });
+  const a = await who('control'), p = a.page, shot = async (name) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/names-${name}.png`, fullPage: true }); };
+  await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; });
+  await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=P]');
+  const type = (v) => p.locator('[data-add=name]').pressSequentially(v), add = async (v) => { await p.fill('[data-add=name]', v); await p.click('.winadd:not(.pile) button'); await has(p, '.winners li', v); };
+  // While typing, before it is added
+  await type('700001'); await has(p, '.typed', 'Anika Test & Co, Class 5, Dhaka'); assert.equal(await p.evaluate(() => document.activeElement.dataset.add), 'name'); await type('9'); await has(p, '.typed', 'Not in the student list'); await p.fill('[data-add=name]', '');
+  await add('700001'); await has(p, '.winners li', 'Anika Test & Co, Class 5, Dhaka');
+  await add('700002'); await has(p, '.winners .odd', 'This username is in Junior'); await has(p, '.winners li', 'Karim Sample, Class 7, Narsingdi');
+  await add('700003'); await has(p, '.winners .odd', 'Not in the student list');
+  await p.setViewportSize({ width: 320, height: 700 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await p.setViewportSize({ width: 390, height: 844 }); await type('700001'); await has(p, '.typed', 'Anika'); await shot('phone'); await p.fill('[data-add=name]', '');
+  const paper = async (sel) => { const n = await p.evaluate(() => window.printed || 0); await p.click(sel); await p.waitForFunction((x) => window.printed > x, n); return p.locator('#print').innerText(); }, html = () => p.locator('#print').innerHTML();
+  await paper('[data-do=p-prizes]'); assert.match(await html(), /700001<\/td><td>Anika Test &amp; Co<\/td><td>Class 5<\/td><td>Dhaka/);
+  // From the other tab on a page just opened, when nothing was looked up yet
+  await p.reload(); await has(p, '#status', 'Live'); await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; }); await p.click('[data-tab=files]');
+  await paper('#files [data-do=p-results]'); const h = await html(); assert.match(h, /Karim Sample<\/td><td>Class 7/); assert.match(h, /Check 700002:<\/b> this username is in Junior, not Primary/); assert.match(h, /Check 700003:<\/b> not in the student list/);
+  if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/names.pdf`, preferCSSPageSize: true });
+  assert.doesNotMatch(await p.evaluate(() => JSON.stringify(localStorage)), /Anika|Karim/, 'names are not kept on the device');
+  // No answer at all: winners are still added and printed
+  await p.route('**/students**', () => {}); await p.reload(); await has(p, '#status', 'Live'); await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; }); await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=P]'); await add('700004'); await paper('[data-do=p-prizes]'); assert.match(await html(), /700004/);
+  await a.ctx.setOffline(true); await p.unroute('**/students**'); await add('700005'); await has(p, '.winners li', '700005'); await a.ctx.setOffline(false);
+  await live('students', null); await live('studentsInfo', null);
+});
 await test('script checking works offline, and two people counting the same stack see both numbers', async (who) => {
   const a = await who('control'), b = await who('control');
   for (const x of [a, b]) { await x.page.click('[data-tab=marks]'); await x.page.click('[data-mk-cat=S]'); }
