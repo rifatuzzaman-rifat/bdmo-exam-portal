@@ -3,7 +3,8 @@ import { getPlan, lastPlan, findStudent } from './plan.js';
 import { appear, pop, smooth } from './motion.js';
 
 const T = {
-  bn: { by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম',
+  bn: { guide: 'ভিডিওতে দেখো কীভাবে রুম খুঁজবে', guideSize: '১ মিনিট ২৬ সেকেন্ড, প্রায় ৩ MB', guideBad: 'ভিডিও চলছে না। ইন্টারনেট দেখে আবার চেষ্টা করো।',
+    by: 'তৈরি করেছে', team: 'বিডিএমও একাডেমিক টিম',
     title: 'তোমার রুম কোথায়?', category: 'ক্যাটাগরি', optional: 'না জানলে খালি রাখো', choose: 'তোমার ক্যাটাগরি কোনটি?', finding: 'খোঁজা হচ্ছে…', roll: 'ইউজারনেম (রোল নম্বর)', go: 'রুম দেখাও', help: 'সমস্যা হলে হেল্প ডেস্কে যোগাযোগ করো।', home: 'প্রথম পাতা', other: 'English',
     room: 'রুম', rollShort: 'রোল', time: 'সময়', venue: 'কেন্দ্র', noTime: 'সময় হেল্প ডেস্কে জেনে নাও',
     bad: 'রোল নম্বরটি ঠিক নয়। প্রবেশপত্র দেখে আবার লেখো।',
@@ -15,7 +16,8 @@ const T = {
     load: 'আসন তালিকা আনা হচ্ছে…', fail: 'আসন তালিকা লোড হয়নি। ইন্টারনেট চালু করে আবার চেষ্টা করো।',
     ready: 'এই পাতা এখন ইন্টারনেট ছাড়াও চলবে।', old: 'ইন্টারনেট নেই। শেষবার লোড হওয়া তালিকা দেখানো হচ্ছে।',
   },
-  en: { by: 'Created by', team: 'BdMO Academic Team',
+  en: { guide: 'Watch how to find your room', guideSize: 'Video in Bangla, 1 minute 26 seconds, about 3 MB', guideBad: 'The video is not playing. Check the internet and try again.',
+    by: 'Created by', team: 'BdMO Academic Team',
     title: 'Where is your room?', category: 'Category', optional: 'Leave it empty if you are not sure', choose: 'Which is your category?', finding: 'Looking for you…', roll: 'Username (roll number)', go: 'Show my room', help: 'Any problem? Go to the help desk.', home: 'Home', other: 'বাংলা',
     room: 'Room', rollShort: 'Roll', time: 'Time', venue: 'Venue', noTime: 'Ask the help desk for the time',
     bad: 'That is not a roll number. Check your admit card and type it again.',

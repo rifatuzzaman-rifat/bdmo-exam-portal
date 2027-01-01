@@ -211,3 +211,7 @@ npm run build:firebase   # rebuilds vendor/firebase.js after a firebase upgrade
 ## Logos
 
 `logo.png` (name logo), `logo-mark.png` (its blue mark), `festival.webp` (গণিত উৎসব ২০২৭, front page) and `slogan.webp` (in the footer) are small copies of the official pictures. `footer.svg` is the drawing along the bottom of the footer. `share.png` is the preview shown when the link is shared. For the next festival, replace `festival.webp` and `slogan.webp` with pictures of the same size, update `share.png`, and run `npm run stamp`.
+
+## Guide videos
+
+`student-guide.mp4` is on the student page and `volunteer-guide.mp4` on the volunteer page. They are public, so never show a code or a real student in them. Nothing downloads until somebody opens the video, and it needs internet. To replace one, upload a new file with the same name, 720 pixels wide and as small as possible, and change the length and size written in `seat.html`, `student.js` or `report.html`.
