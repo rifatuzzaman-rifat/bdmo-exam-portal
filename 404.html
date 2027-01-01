@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:* https://va.vercel-scripts.com; script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com; base-uri 'none'; form-action 'self'">
 <title>Page not found</title>
 <meta name="theme-color" content="#006cce">
 <meta name="robots" content="noindex">
@@ -14,6 +14,10 @@
 <link rel="stylesheet" href="/styles.css">
 <!-- The same page on the older GitHub Pages address, where the site sits in a folder. -->
 <link rel="stylesheet" href="/bdmo-exam-portal/styles.css">
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 <header class="bar"><div class="brand"><img src="/logo-mark.png" alt="Bangladesh Mathematical Olympiad" height="48"><b>BdMO exam portal</b></div></header>

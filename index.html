@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:*; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com http://127.0.0.1:* https://va.vercel-scripts.com; script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com; base-uri 'none'; form-action 'self'">
 <title>BdMO exam portal</title>
 <meta name="theme-color" content="#006cce">
 <meta name="description" content="Find your exam room, date and time for the Math Festival.">
@@ -22,6 +22,10 @@
 <link rel="modulepreload" href="core.js">
 <link rel="modulepreload" href="plan.js">
 <link rel="modulepreload" href="config.js">
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body class="student home">
 <header>
