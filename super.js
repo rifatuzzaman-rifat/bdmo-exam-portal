@@ -48,7 +48,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
   function studentsCard() {
     if (!askedInfo) { askedInfo = true; studentsInfo().then((x) => { info = x; draw(); }, () => {}); }
     const list = sheet && chosen(), lost = sheet && withoutRoom(store.setup, list), names = sheet && districtsOf(sheet.list);
-    return `<div class="card" data-students><h2>Student information</h2><p>When a student gives the right username and category, the student page also shows their name, class and district. Nobody can open or download the list, but a person who guesses a username and its category sees that one student.</p>
+    return `<div class="card" data-students><h2>Student information</h2><p>The student page finds the category from the username with this list, and shows the student's name, class and district. Nobody can open or download the list, but a person who guesses a username sees that one student.</p>
       ${info ? `<p class="banner good">${Number(info.count)} students are online since ${stamp(info.at)}.<br><small>${esc(info.districts || '')}</small></p>` : info === null ? '<p class="banner warn">No student information is online.</p>' : ''}
       <label class="button">Choose the student list (Excel or CSV)<input type="file" data-studentfile hidden accept=".xlsx,.csv,.txt"></label>
       ${sheet ? `<p><b>${esc(sheet.name)}</b>: ${sheet.list.length} students.${sheet.bad ? ` ${sheet.bad} lines could not be read.` : ''}${sheet.twice ? ` ${sheet.twice} usernames were there twice, and the first one is used.` : ''}</p>

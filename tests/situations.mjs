@@ -200,6 +200,11 @@ await test('the room report shows only the exam that is running', async (who) =>
   await put(`events/${event}/counts/${four}`, { json: JSON.stringify({ f: { 'P.present': { h: [{ id: 'a1', v: 30, by: 'A', at: 1 }, { id: 'b1', v: 31, by: 'B', at: 2 }], s: [] } }, n: {} }), by: 'A', at: serverTimestamp() }); await has(page, '#room .clash', 'Two different counts'); assert.deepEqual(await cards(), ['Primary', 'Junior', 'Higher Secondary']);
   const c = await who('control'); await c.page.goto(`${base}/admin.html?at=10:10#${late}`); await has(c.page, '#workroom .banner', 'No category sits in this room in this exam'); await c.page.click('#workroom [data-exam=all]'); await field(c.page, 'Higher Secondary Sent').waitFor(); await c.page.click('#workroom [data-close]');
   await c.page.click('#workrooms .exams .link'); await has(c.page, '#workrooms [aria-pressed=true]', '10:00 AM'); assert.equal(await c.page.locator(`#workrooms [href="#${late}"]`).count(), 0); await c.page.click(`#workrooms [href="#${four}"]`); await field(c.page, 'Secondary Sent').waitFor(); await shot('one-exam-control', c.page);
+  // Handover of the earlier exam opens the volunteer's report at that exam, also in the afternoon
+  await c.page.goto(`${base}/admin.html?at=14:10`); await c.page.click('[data-tab=check]'); await c.page.click('[data-ci-start="10:00"]'); await c.page.click(`[data-ci-room="${four}"]`); await c.page.click('#check [data-open]'); await field(c.page, 'Secondary Sent').waitFor(); assert.equal(await field(c.page, 'Junior Sent').count(), 0); await c.page.click('dialog#room [data-close]');
+  // Settling two different counts is not the same as reading the superadmin's message
+  const errors = []; c.page.on('pageerror', (e) => errors.push(e.message)); await c.page.click('[data-tab=live]'); await c.page.click('.settle [data-pick="P.present"]'); await c.page.locator('.settle [data-pick="P.present"]').first().waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []); assert.equal(await c.page.evaluate(() => localStorage.getItem('bdmo.msgSeen')), null);
 });
 await browser.close(); await env.cleanup(); server.close();
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED');

@@ -446,6 +446,7 @@ try {
   const wake = (q) => q.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))); await wake(p.page);
   await has(p.page, '.ticket', '৮:১৫'); await w.page.click('[data-tab=super]');
   await has(p.page, '#offline', 'ইন্টারনেট'); await p.ctx.setOffline(true); await p.page.reload(); await has(p.page, '.roomno', 'S 999'); await p.ctx.close();
+  await has(w.page, '#super .people.plain', '(you)'); // the list of superadmins loads again when the tab is opened
   await w.page.setViewportSize({ width: 900, height: 900 }); await w.page.evaluate(() => { document.querySelector('[data-rules]').open = true; });
   assert.ok(await w.page.evaluate(() => { const r = document.querySelector('#super pre'), c = r.closest('.card'); return r.getBoundingClientRect().right <= c.getBoundingClientRect().right; }), 'the rules text stays inside its card'); await w.shot('super-900');
   await w.page.evaluate(() => { document.querySelector('[data-rules]').open = false; }); await w.page.setViewportSize({ width: 1280, height: 900 }); await w.page.evaluate(() => scrollTo(0, 0)); await w.shot('super', { fullPage: true });
@@ -464,6 +465,8 @@ try {
   const type = async (roll, cat) => { await q.page.fill('#roll', roll); if (cat) await q.page.click(`.cat:has-text("${cat}")`); await q.page.click('.big'); };
   await q.page.evaluate(() => localStorage.clear()); await q.page.goto(`${base}/seat.html`);
   await type('102667'); await has(q.page, '.own .name', 'Test <b>Bold</b>'); await has(q.page, '.ticket .who', 'জুনিয়র'); assert.equal(await q.page.locator('#cats :checked').inputValue(), 'J'); assert.equal(await q.page.locator('.moved').count(), 0); await q.shot('username-only', { fullPage: true });
+  // Opened again on a slow line: the room this phone was sure of shows at once
+  let slow; const gate = new Promise((ok) => { slow = ok; }); await q.page.route('**/students/**', async (r) => { await gate; r.continue().catch(() => {}); }); await q.page.reload(); await q.page.locator('.ticket').waitFor({ timeout: 3000 }); assert.equal(await q.page.locator('.own').count(), 0); slow(); await has(q.page, '.own .name', 'Bold'); await q.page.unroute('**/students/**');
   await type('114462', 'জুনিয়র'); await has(q.page, '.moved', 'প্রাইমারি'); await has(q.page, '.own .name', 'Ayon'); await has(q.page, '.roomno', 'S 999'); assert.equal(await q.page.locator('#cats :checked').inputValue(), 'P'); await q.shot('switched', { fullPage: true });
   await type('539856'); await has(q.page, '#result', 'কোনটি'); assert.equal(await q.page.locator('.ticket').count(), 0, 'a room is never guessed'); await q.page.click('#result [data-switch=P]'); await has(q.page, '.nomatch', 'তালিকায়');
   // No room is shown while the answer is on its way, and an answer that never comes ends in the question

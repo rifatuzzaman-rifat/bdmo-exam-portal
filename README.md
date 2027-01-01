@@ -95,11 +95,11 @@ Under **Assign rooms**, the control room or a superadmin gives each room to one 
 
 ## Student information
 
-With a student list online, the student page also shows the name, class, district and division, when the username and the category belong to the same student. Without a list, or without internet, it shows the room only.
+With a student list online, the student page also shows the name, class, district and division, and finds the category from the username. Without a list, or without internet, it shows the room only.
 
 - **Superadmin > Student information > Choose the student list**: an Excel or CSV file with `username, name, class, category_name, division, district`. Choose the districts of the regional, then press the button. The file is read on that computer and is never sent whole.
 - It needs the newest publishing rules: **Superadmin > Set up publishing**, copy the rules, and paste them in Firebase under **Realtime Database > Rules**.
-- Nobody can read or download the list. Somebody who guesses a username and its category does see that one student, so press **Delete student information** when the regional is over.
+- Nobody can read or download the list. Somebody who guesses a username does see that one student, so press **Delete student information** when the regional is over.
 - **Never put a real student list in this repository. It is public.** `tests/students-test.xlsx` has invented names only.
 
 ## Before each exam

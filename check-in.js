@@ -37,7 +37,7 @@ export function checkIn(el, store) {
         <label class="cinum"><span>Answer scripts received</span><input inputmode="numeric" maxlength="4" data-ci="${key}" data-keep="ci.${key}" aria-label="${CAT_NAME[row.cat]} Answer scripts" value="${row.clash ? '' : row.got ?? ''}" placeholder="–"></label>${result(u, row)}</div>`; }).join('')}</div>
       <label>Brought by<input data-ci-by data-keep="ci.by" maxlength="60" list="ci-names" autocomplete="off" value="${esc(by)}" placeholder="Volunteer's name"></label><datalist id="ci-names">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       ${u.receivers.length ? `<p class="quiet">Received by ${u.receivers.map(esc).join(', ')}, ${timeOf(u.at)}</p>` : ''}
-      <div class="row"><button class="primary" data-ci-next>Received, next room</button><button data-open="${esc(u.room.id)}">See the volunteer's report</button></div></div>`;
+      <div class="row"><button class="primary" data-ci-next>Received, next room</button><button data-for="${esc(u.start || '')}" data-open="${esc(u.room.id)}">See the volunteer's report</button></div></div>`;
   }
 
   const choose = (start) => { const v = now(units()); pick = { start: start ?? v.start, auto: v.auto }; };

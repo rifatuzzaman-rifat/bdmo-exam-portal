@@ -69,7 +69,7 @@ function find() {
   if (!mine.fit.length) return;
   mine.busy = true;
   mine.asking = !mine.asked; // asking again later is silent
-  mine.asked = true;
+  mine.asked = true; // a room this phone was sure of shows at once when the page opens again
   setTimeout(() => { if (mine.asking) { mine.asking = false; if (mine === shown) render(); } }, WAIT); // a late answer still counts
   findStudent(mine.roll, mine.fit).then((x) => {
     mine.busy = mine.asking = false;
@@ -81,7 +81,7 @@ function find() {
 }
 // Without an answer: the category in the username, such as P-114462, then the chosen one, then the only one with a room.
 function settle(mine) { cat = mine.typed || picked || (mine.fit.length === 1 ? mine.fit[0] : null); }
-const remember = () => write('bdmo.last', JSON.stringify({ cat, roll: shown.roll }));
+const remember = () => write('bdmo.last', JSON.stringify({ cat, roll: shown.roll, sure: !!shown.who }));
 const classText = (s) => { const n = /^class\s*(\d+)$/i.exec(s || '')?.[1]; return n && lang === 'bn' ? toBanglaDigits(n) : n || s; };
 
 let seen = '';
@@ -150,7 +150,7 @@ async function loadPlan() {
 
 try {
   const was = JSON.parse(read('bdmo.last'));
-  if (CATS.includes(was?.cat) && Number.isInteger(was.roll)) { cat = picked = was.cat; shown = { roll: was.roll }; $('#roll').value = was.roll; }
+  if (CATS.includes(was?.cat) && Number.isInteger(was.roll)) { cat = picked = was.cat; shown = { roll: was.roll, asked: was.sure }; $('#roll').value = was.roll; }
 } catch { /* nothing saved */ }
 render();
 loadPlan();
