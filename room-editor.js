@@ -221,7 +221,7 @@ function messageBanner(store) {
   return `<div class="banner message" role="alert"><p><b>${esc(m.text)}</b></p><p><small>${esc(m.by)}, ${timeOf(m.at)}</small></p><button data-seen="${esc(m.id)}">OK, I have read it</button></div>`;
 }
 document.addEventListener('click', (e) => {
-  const id = e.target.dataset?.seen;
+  const id = e.target.closest?.('.banner.message') && e.target.dataset.seen; // the buttons that settle a conflict have their own data-seen
   if (e.target.dataset && 'roomsok' in e.target.dataset) current?.seenRooms();
   if (id) { messageRead = id; try { localStorage.setItem('bdmo.msgSeen', id); } catch { /* private mode */ } e.target.closest('.banner').remove(); }
 });
