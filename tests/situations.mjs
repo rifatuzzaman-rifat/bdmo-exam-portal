@@ -79,12 +79,40 @@ await test('script checking goes from the stacks to the winners', async (who) =>
   // The file for volunteers has neither marks nor winners, the backup has both
   await p.click('[data-tab=files]'); const file = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); };
   assert.doesNotMatch(await file('[data-do=share]'), /5550001|~marks|~prizes/); assert.match(await file('[data-do=save]'), /5550001/);
-  await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /5550001/); await p.click('[data-do=p-prizes]'); assert.match(await p.locator('#print').innerHTML(), /5550001/);
+  await p.evaluate(() => { window.print = () => {}; }); await p.click('[data-tab=marks]'); await p.click('[data-do=p-marks]'); assert.doesNotMatch(await p.locator('#print').innerHTML(), /5550001/); await p.click('[data-do=p-result][data-cat=J]'); await p.waitForFunction(() => /5550001/.test(document.querySelector('#print').innerHTML));
   // The report of all categories, from both places
-  await p.evaluate(() => { navigator.share = async (x) => { window.shared = x.text; }; }); await p.click('#marks [data-do=sendresults]'); await p.waitForFunction(() => /NOT FINAL[\s\S]*Champion \(1\): 5550001/.test(window.shared));
+  await p.evaluate(() => { navigator.share = async (x) => { window.shared = x.text; }; }); await p.click('#marks .whole [data-do=sendresults]'); await p.waitForFunction(() => /NOT FINAL[\s\S]*Champion \(1\): 5550001/.test(window.shared));
   const csv = async (sel) => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(sel)]); return readFileSync(await d.path(), 'utf8'); }; assert.match(await csv('#marks [data-do=winnerscsv]'), /Junior,Honorable Mention,5550003,4,2,4↑↑/); assert.match(await csv('#marks [data-do=markscsv]'), /Junior,First check,9,10,8,6,4,0,2,1,0,40/);
-  await p.click('[data-tab=files]'); await p.click('#files [data-do=p-results]'); assert.match(await p.locator('#print').innerHTML(), /Results report[\s\S]*5550003/);
+  await p.click('[data-tab=files]'); await p.click('#files [data-do=p-results]'); await p.waitForFunction(() => /Results report[\s\S]*5550003/.test(document.querySelector('#print').innerHTML));
   if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/marks.pdf`, preferCSSPageSize: true });
+});
+// All names are invented.
+await test('winners show the name, class and district, and a wrong username is noticed', async (who) => {
+  const live = (path, v) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo`, { method: 'PUT', headers: { authorization: 'Bearer owner' }, body: JSON.stringify(v) });
+  const open = await fetch('http://127.0.0.1:9000/.settings/rules.json?ns=demo-bdmo', { method: 'PUT', headers: { authorization: 'Bearer owner' }, body: JSON.stringify({ rules: { studentsInfo: { '.read': true }, students: { $id: { '.read': true } } } }) }); assert.ok(open.ok);
+  await live('students', { 'P-700001': { n: 'Anika Test & Co', c: 'Class 5', d: 'Dhaka', v: 'Dhaka' }, 'J-700002': { n: 'Karim Sample', c: '7', d: 'Narsingdi', v: 'Dhaka' } }); await live('studentsInfo', { at: 1, count: 2, districts: 'Dhaka' });
+  const a = await who('control'), p = a.page, shot = async (name) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/names-${name}.png`, fullPage: true }); };
+  await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; });
+  await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=P]');
+  const type = (v) => p.locator('[data-add=name]').pressSequentially(v), add = async (v) => { await p.fill('[data-add=name]', v); await p.click('.winadd:not(.pile) button'); await has(p, '.winners li', v); };
+  // While typing, before it is added
+  await type('700001'); await has(p, '.typed', 'Anika Test & Co, Class 5, Dhaka'); assert.equal(await p.evaluate(() => document.activeElement.dataset.add), 'name'); await type('9'); await has(p, '.typed', 'Not in the student list'); await p.fill('[data-add=name]', '');
+  await add('700001'); await has(p, '.winners li', 'Anika Test & Co, Class 5, Dhaka');
+  await add('700002'); await has(p, '.winners .odd', 'This username is in Junior'); await has(p, '.winners li', 'Karim Sample, Class 7, Narsingdi');
+  await add('700003'); await has(p, '.winners .odd', 'Not in the student list');
+  await p.setViewportSize({ width: 320, height: 700 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); await p.setViewportSize({ width: 390, height: 844 }); await type('700001'); await has(p, '.typed', 'Anika'); await shot('phone'); await p.fill('[data-add=name]', '');
+  const paper = async (sel) => { const n = await p.evaluate(() => window.printed || 0); await p.click(sel); await p.waitForFunction((x) => window.printed > x, n); return p.locator('#print').innerText(); }, html = () => p.locator('#print').innerHTML();
+  await paper('[data-do=p-result][data-cat=P]'); assert.match(await html(), /700001<\/b><\/td><td>Anika Test &amp; Co<\/td><td>Class 5<\/td><td>Dhaka/);
+  // From the other tab on a page just opened, when nothing was looked up yet
+  await p.reload(); await has(p, '#status', 'Live'); await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; }); await p.click('[data-tab=files]');
+  await paper('#files [data-do=p-results]'); const h = await html(); assert.match(h, /Karim Sample<small>Check: this username is in Junior<\/small><\/td><td>Class 7/); assert.match(h, /700003<\/b><\/td><td><small>Check: not in the student list/);
+  if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/names.pdf`, preferCSSPageSize: true });
+  assert.doesNotMatch(await p.evaluate(() => JSON.stringify(localStorage)), /Anika|Karim/, 'names are not kept on the device');
+  // No answer at all: winners are still added and printed
+  await p.route('**/students**', () => {}); await p.reload(); await has(p, '#status', 'Live'); await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; }); await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=P]'); await add('700004'); await paper('[data-do=p-result][data-cat=P]'); assert.match(await html(), /700004/);
+  await a.ctx.setOffline(true); await p.unroute('**/students**'); await add('700005'); await has(p, '.winners li', '700005'); await a.ctx.setOffline(false);
+  await live('students', null); await live('studentsInfo', null);
+  await live('.settings/rules', JSON.parse(readFileSync('tests/database-closed.rules.json', 'utf8')));
 });
 await test('script checking works offline, and two people counting the same stack see both numbers', async (who) => {
   const a = await who('control'), b = await who('control');
@@ -92,6 +120,36 @@ await test('script checking works offline, and two people counting the same stac
   const type = async (x, v) => { await x.page.fill('[data-mk=a2]', v); await x.page.locator('[data-mk=a2]').blur(); };
   await a.ctx.setOffline(true); await b.ctx.setOffline(true); await type(a, '11'); await type(b, '12'); await a.ctx.setOffline(false); await b.ctx.setOffline(false);
   await has(a.page, '#marks .bad', 'Two different numbers for mark 2', { timeout: 30000 }); await type(a, '12'); await b.page.waitForFunction(() => document.querySelector('[data-mk=a2]').value === '12' && !document.querySelector('#marks .bad'));
+});
+// Each category is final on its own. All names are invented.
+await test('a finished category is given out while the others are still open', async (who) => {
+  const plan = JSON.parse(readFileSync('tests/plan-test.json')), rooms = plan.rooms.filter((r) => r.cats?.S).map((r) => r.id), owner = { authorization: 'Bearer owner' };
+  const live = (path, v) => fetch(`http://127.0.0.1:9000/${path}.json?ns=demo-bdmo`, { method: 'PUT', headers: owner, body: JSON.stringify(v) });
+  await live('.settings/rules', { rules: { studentsInfo: { '.read': true }, students: { $id: { '.read': true } } } });
+  const names = ['Arif Sample', 'Bina Sample', 'Chandan Sample', 'Dola Sample', 'Emon Sample', 'Farah Sample', 'Gazi Sample', 'Hena Sample', 'Imran Sample', 'Jui Sample'], marks = [8, 7, 7, 6, 6, 6, 5, 5, 5, 5];
+  await live('students', Object.fromEntries(names.map((n, i) => [`S-80000${i}`, { n, c: i % 2 ? 'Class 9' : 'Class 10', d: i % 3 ? 'Dhaka' : 'Narsingdi', v: 'Dhaka' }]))); await live('studentsInfo', { at: 1, count: 10, districts: 'Dhaka' });
+  const text = (v, i) => ({ h: [{ id: `q${i}`, v, by: 'Control', at: Date.now() }], s: [] }), fields = (id, o) => put(`events/${event}/counts/${id}`, { json: JSON.stringify({ f: Object.fromEntries(Object.entries(o).map(([k, v], i) => [`S.${k}`, text(v, i)])), n: {} }), by: 'Control', at: serverTimestamp() });
+  for (const r of rooms.slice(1)) await count(`${r}~in`, 'S.scripts', 0);
+  await fields('S~marks', { a0: 4, a1: 6, a2: 8, a3: 7, a4: 5, a5: 4, a6: 3, a7: 2, a8: 1, cut: 4, c4: 5, c5: 4, c6: 3, c7: 2, c8: 1 });
+  await fields('S~prizes', Object.fromEntries(names.map((_, i) => [`wn${i}`, `${i < 1 ? 1 : i < 3 ? 2 : i < 6 ? 3 : 'H'}${marks[i]}:80000${i}`])));
+  const a = await who('control'), b = await who('control'), p = a.page, shot = async (q, name) => { if (process.env.SHOTS) await q.screenshot({ path: `${process.env.SHOTS}/final-${name}.png`, fullPage: true }); };
+  await p.evaluate(() => { window.print = () => { window.printed = (window.printed || 0) + 1; }; navigator.share = async (x) => { window.shared = x.text; }; });
+  const paper = async (sel) => { const n = await p.evaluate(() => window.printed || 0); await p.click(sel); await p.waitForFunction((x) => window.printed > x, n); return p.locator('#print').innerHTML(); };
+  await p.click('[data-tab=marks]'); await p.click('[data-mk-cat=S]'); const row = p.locator('.reslist li', { hasText: 'Higher Secondary' }), mine = p.locator('#marks .reslist li').filter({ has: p.locator('[data-cat=S]') });
+  await has(p, '#marks .warn', 'Before Secondary can be final: 1 room has not handed in scripts'); assert.equal(await p.locator('[data-mk-do=finish]').count(), 0);
+  await count(`${rooms[0]}~in`, 'S.scripts', 40); await p.locator('[data-mk-do=finish]').waitFor(); await shot(p, 'before');
+  assert.match(await paper('#marks [data-do=p-result][data-cat=S]'), /NOT FINAL[\s\S]*the list of winners is not finished/);
+  await p.click('[data-mk-do=finish]'); await has(p, '#marks .good', 'Secondary is final'); await has(p, '[data-mk-cat=S]', 'Final'); assert.match(await mine.innerText(), /Final[\s\S]*10 winners/); assert.match(await row.innerText(), /Not final/);
+  await b.page.click('[data-tab=marks]'); await has(b.page, '[data-mk-cat=S]', 'Final');
+  const one = await paper('#marks .reslist [data-do=p-result][data-cat=S]'); assert.match(one, /class="yes">FINAL</); assert.doesNotMatch(one, /Still to do|Primary|Junior/); assert.equal(await p.locator('#print article').count(), 1); assert.match(one, /800000<\/b><\/td><td>Arif Sample/);
+  if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/one.pdf`, preferCSSPageSize: true });
+  await mine.locator('[data-do=sendresults]').click(); await p.waitForFunction(() => /Secondary: FINAL, 10 winners\nChampion \(1\): 800000/.test(window.shared)); assert.doesNotMatch(await p.evaluate(() => window.shared), /Primary|Junior|NOT FINAL/);
+  const all = await paper('#marks [data-do=p-results]'); assert.match(all, /of 4 final/); assert.match(all, /Primary: /); if (process.env.SHOTS) await p.pdf({ path: `${process.env.SHOTS}/all.pdf`, preferCSSPageSize: true });
+  for (const width of [390, 320]) { await p.setViewportSize({ width, height: 800 }); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0); if (width === 390) await shot(p, 'phone'); }
+  // Somebody removes a winner later: not final any more, until Finish is pressed again
+  await b.page.click('[data-mk-cat=S]'); await b.page.locator('.winners li', { hasText: '800009' }).locator('button').click(); await has(p, '#marks .banner', 'The winners changed after Finish'); await p.click('[data-mk-do=finish]'); await has(p, '#marks .good', 'Secondary is final'); await has(b.page, '#marks .good', 'Secondary is final');
+  await live('students', null); await live('studentsInfo', null);
+  await live('.settings/rules', JSON.parse(readFileSync('tests/database-closed.rules.json', 'utf8')));
 });
 await test('winners stay closed until the new rules are published, and the marks work', async (who) => {
   const old = rules.replace(/match \/private\/marking \{[^}]*\}/, '').replace(/allow get: if control\(\) \|\| \(staff\(\) && !roomId[^;]*;\s*allow list: if control\(\);/, 'allow read: if staff();');

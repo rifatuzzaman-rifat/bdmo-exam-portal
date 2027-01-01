@@ -228,6 +228,14 @@ export function readWinner(text) {
   const { mark, net } = (m && readRough(`c${m[2]}`)) || { mark: null, net: 0 };
   return m && { place: m[1], mark, net, name: m[3] };
 }
+// Somebody presses Finish when every winner is in. It remembers which winners there were, so a later change opens
+// the list again. The key starts with w, like a winner, so pages that are still on an older version keep it.
+export const DONE = 'wdone';
+export function doneText(winners) {
+  let h = 7;
+  for (const ch of winners.map(winnerText).sort().join('|')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `done:${h.toString(36)}`;
+}
 const addUp = (list) => (list.some((v) => v === null) ? null : list.reduce((a, b) => a + b, 0));
 export function marking(setup, counts, cat) {
   const f = counts?.[marksId(cat)]?.f || {}, all = (k) => MARKS.map((i) => regValue(f[`${cat}.${k}${i}`]));
@@ -246,10 +254,11 @@ export function marking(setup, counts, cat) {
   const w = counts?.[prizesId(cat)]?.f || {}, at = (x) => ({ 1: 0, 2: 1, 3: 2, H: 3 })[x.place];
   const winners = Object.keys(w).map((k) => ({ key: k.split('.')[1], ...readWinner(regValue(w[k])) })).filter((x) => x.place)
     .sort((x, y) => at(x) - at(y) || byMark(x, y) || cmp(x.name, y.name));
-  const clashes = [f, w].reduce((n, x) => n + Object.values(x).filter(isConflict).length, 0);
+  const clashes = [f, w].reduce((n, x) => n + Object.entries(x).filter(([k, v]) => isConflict(v) && !k.endsWith(`.${DONE}`)).length, 0);
+  const done = regValue(w[`${cat}.${DONE}`]), closed = winners.length > 0 && done === doneText(winners) && !isConflict(w[`${cat}.${DONE}`]);
   return {
     cat, clashes, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
-    first, firstTotal, second, secondTotal: addUp(second), cut, sent, rough, final, expected, finalTotal, ranks, winners,
+    first, firstTotal, second, secondTotal: addUp(second), cut, sent, rough, final, expected, finalTotal, ranks, winners, closed, reopened: !!done && !closed,
     state: winners.length ? 'done' : finalTotal !== null ? 'winners' : final.some((v) => v !== null) ? 'rough' : sent !== null ? 'second' : first.some((v) => v !== null) ? 'first' : 'none',
   };
 }
@@ -569,7 +578,7 @@ export function reportText(setup, counts, help) {
     ...(f.papers.length ? part('Question papers', l.papers) : ['Question papers: no difference found']), ...part('Answer scripts', l.scripts), ...part('Help requests', l.help)].join('\n');
 }
 
-// Script checking of every category, for the results report. "left" is what stops it from being final.
+// Script checking for the results report. Every category is final on its own, and "left" is what stops it.
 const TODO = { none: 'not started', first: 'first check not finished', second: 'rough check not finished', rough: 'rough check not finished' };
 export const markText = (x) => (x.mark === null ? '' : `${x.mark}${arrowsText(x.net)}`);
 export function markProblems(m) {
@@ -589,16 +598,21 @@ export function markProblems(m) {
   return out;
 }
 export function results(setup, counts) {
-  const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used)
-    .map((m) => ({ ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, problems: markProblems(m) }));
-  const left = cats.flatMap((m) => [...(m.waiting ? [`${m.name}: ${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.finalTotal === null ? [`${m.name}: ${m.state === 'first' && m.firstTotal !== null ? 'cutmark not set' : TODO[m.state] || TODO.rough}`] : m.winners.length ? [] : [`${m.name}: no winners entered`]), ...m.problems.map((x) => `${m.name}: ${x}`)]);
-  return { cats, left: cats.length ? left : ['no scripts yet'] };
+  const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used).map((m) => {
+    const left = [...(m.waiting ? [`${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []),
+      ...(m.finalTotal === null ? [m.state === 'first' && m.firstTotal !== null ? 'cutmark not set' : TODO[m.state] || TODO.rough] : []), ...markProblems(m)];
+    const ready = !left.length && m.winners.length > 0; // only Finish is left
+    if (!m.winners.length) { if (m.finalTotal !== null) left.push('no winners entered'); } else if (!m.closed) left.push(m.reopened ? 'the winners changed after Finish was pressed' : 'the list of winners is not finished');
+    return { ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, left, ready, isFinal: !left.length };
+  });
+  return { cats, isFinal: cats.length > 0 && cats.every((m) => m.isFinal), left: cats.length ? cats.flatMap((m) => m.left.map((x) => `${m.name}: ${x}`)) : ['no scripts yet'] };
 }
 export const prizeList = (m) => Object.entries(PLACES).map(([place, name]) => ({ place, name, list: m.winners.filter((w) => w.place === place) }));
-export function resultsText(setup, counts) {
-  const r = results(setup, counts);
-  return [setup.event.name, [day(setup.event.date, 'en'), setup.event.venue].filter(Boolean).join(', '), ...(r.left.length ? ['RESULTS, NOT FINAL', ...r.left.map((x) => `- ${x}`)] : ['RESULTS']),
-    ...r.cats.flatMap((m) => ['', `${m.name}: ${m.winners.length} ${m.winners.length === 1 ? 'winner' : 'winners'}`, ...prizeList(m).filter((p) => p.list.length).map((p) => `${p.name} (${p.list.length}): ${p.list.map((w) => w.name).join(', ')}`)])].join('\n');
+// One category, or all of them when no category is given.
+export function resultsText(setup, counts, cat) {
+  const r = results(setup, counts), cats = r.cats.filter((m) => !cat || m.cat === cat), ready = cats.filter((m) => m.isFinal).length;
+  return [setup.event.name, [day(setup.event.date, 'en'), setup.event.venue].filter(Boolean).join(', '), ...(cat ? [] : [!cats.length ? 'RESULTS: no scripts yet' : r.isFinal ? 'RESULTS, FINAL' : `RESULTS: ${ready} of ${cats.length} categories final`]),
+    ...cats.flatMap((m) => ['', `${m.name}: ${m.isFinal ? 'FINAL' : 'NOT FINAL'}, ${m.winners.length} ${m.winners.length === 1 ? 'winner' : 'winners'}`, ...m.left.map((x) => `- ${x}`), ...prizeList(m).filter((p) => p.list.length).map((p) => `${p.name} (${p.list.length}): ${p.list.map((w) => w.name).join(', ')}`)])].join('\n');
 }
 const csvFile = (lines) => '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 export const winnersCsv = (setup, counts) => csvFile([['Category', 'Prize', 'Username', 'Mark', 'Arrows', 'Mark with arrows'],
@@ -679,8 +693,8 @@ export function cleanState(x) {
 }
 const LOG_NAME = { ...FIELD_NAME, scripts: 'Answer scripts', scriptsBy: 'Brought by' };
 const STEP = { a: 'after the first check', b: 'after the second check', c: 'after the rough check' };
-const logName = (f) => LOG_NAME[f] || (f === 'cut' ? 'Cutmark' : f[0] === 'w' ? 'winner' : `mark ${f[1]}${arrowsText(readRough(f)?.net || 0)} ${STEP[f[0]]}`);
-const said = (v) => { const w = typeof v === 'string' && readWinner(v); return w ? `${PLACES[w.place]}, ${w.name}${w.mark === null ? '' : `, ${w.mark}${arrowsText(w.net)}`}` : v ?? 'blank'; };
+const logName = (f) => LOG_NAME[f] || (f === 'cut' ? 'Cutmark' : f === DONE ? 'list of winners' : f[0] === 'w' ? 'winner' : `mark ${f[1]}${arrowsText(readRough(f)?.net || 0)} ${STEP[f[0]]}`);
+const said = (v) => { if (/^done:/.test(v)) return 'finished'; const w = typeof v === 'string' && readWinner(v); return w ? `${PLACES[w.place]}, ${w.name}${w.mark === null ? '' : `, ${w.mark}${arrowsText(w.net)}`}` : v ?? 'blank'; };
 // What a person would say changed between two copies of a room, with the old and new values.
 export function countChanges(before, after, name) {
   const out = [], sign = (by) => (by && by !== name ? ` (${by})` : '');

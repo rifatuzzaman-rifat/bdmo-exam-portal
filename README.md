@@ -149,9 +149,11 @@ After an exam, volunteers bring each room's answer scripts to the control room. 
 3. **Rough check:** sort again by mark and arrows, and type each stack. Marks 0 to 8 without arrows are always there. **Add scripts with arrows** makes a line for any number of arrows, such as 3↑↑ or 3↓. On one script an up and a down arrow cancel out. Arrows never change a mark, so 2 with any number of up arrows still comes after 3 with any number of down arrows. Marks under the cutmark may stay empty.
 4. **Winners:** a table shows how many students each mark includes, then add usernames (numbers only) as Champion, 1st Runner-up, 2nd Runner-up or Honorable Mention.
 
-Every prize can have many winners.
+Every prize can have many winners. If a student list is online, the name, class and district show beside each username and on the printed results. A username from another category, or one that is not in the list, is pointed out, but it can still be added. Names are never saved with the winners, so print the results before you delete the student information.
 
-**Results report** (in Script checking and in Print & files) covers all categories: print or save as PDF, send as a message, or save the winners and the marks for Excel. It says NOT FINAL and lists why until every category is finished and every total matches. It also warns when a lower prize has a higher mark, or when more winners than scripts have a mark.
+When every winner is in, press **Finish** under the winners. That category is then final, and its results can be given out while the other categories are still being checked. If a winner changes later, it is not final until Finish is pressed again.
+
+**Results report** (in Script checking and in Print & files) has one report for each category and one for all of them together: print or save as PDF, or send as a message. The winners and the marks of all categories can be saved for Excel. A category says NOT FINAL and lists why until its own scripts are in, its totals match and its winners are finished. It also warns when a lower prize has a higher mark, or when more winners than scripts have a mark.
 
 Everything is stored in Firebase. It works offline and joins like the counts. **Winners stay closed until the newest `firestore.rules` are published**, because older rules let volunteers read every count. **Send file** leaves out script checking. **Save file** and the superadmin's backups keep everything, so do not give those to volunteers. Locking the counts also locks script checking.
 
