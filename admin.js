@@ -138,7 +138,7 @@ function drawPlan() {
     ${store.setupUnsent && !clash ? '<p class="banner warn">This plan has not been sent to volunteers yet. It will send when you are connected.</p>' : ''}
     ${outdated ? '<div class="banner warn"><p><b>Students still see an older plan.</b> ' + (boss ? 'Open the Superadmin tab and press Publish.</p><div class="row"><button data-tab="super">Open Superadmin</button></div></div>' : 'Ask the superadmin to publish it. Without a superadmin, save the student file, then replace data.json with it on GitHub.</p><div class="row"><button data-do="datajson">Save student file</button></div></div>') : ''}
     <div class="card"><h2>Event</h2><div class="grid">
-      ${input('Name', 'event.name', e.name)}${input('Name in Bangla', 'event.nameBn', e.nameBn)}${input('Venue', 'event.venue', e.venue)}${input('Venue in Bangla', 'event.venueBn', e.venueBn)}${input('Date', 'event.date', e.date, 'date')}</div>
+      ${input('Name', 'event.name', e.name)}${input('Name in Bangla', 'event.nameBn', e.nameBn)}${input('Venue', 'event.venue', e.venue)}${input('Venue in Bangla', 'event.venueBn', e.venueBn)}${input('Date', 'event.date', e.date, 'date')}</div></div>
     <div class="card"><h2>Exam times</h2><div class="grid">${CATS.map((c) => `<div class="pair"><span>${catMark(c)}${CAT_NAME[c]}</span>
       <input type="time" aria-label="${CAT_NAME[c]} start" data-path="times.${c}.start" data-keep="times.${c}.start" value="${draft.times[c]?.start || ''}">
       <input type="time" aria-label="${CAT_NAME[c]} end" data-path="times.${c}.end" data-keep="times.${c}.end" value="${draft.times[c]?.end || ''}"></div>`).join('')}</div>

@@ -277,6 +277,7 @@ button[aria-busy=true]:disabled { opacity: .85; }
   #print .result h2 { color: var(--cat); font-size: 13pt; break-after: avoid; } #print .keep, #print .left { break-inside: avoid; } #print .left { border: 1.5pt dashed #000; border-radius: 5pt; padding: 5pt 10pt; margin: 8pt 0; font-size: 10pt; }
   #print .result table { margin: 4pt 0 8pt; font-size: 10pt; } #print .result th, #print .result td { border: 0; border-bottom: .75pt solid #b9c6d6; padding: 3pt 6pt; } #print .result thead th { border-bottom: 1.5pt solid var(--cat); font-size: 9pt; vertical-align: bottom; } #print .nums :is(th, td):not(:first-child) { text-align: center; }
   #print .nums td:last-child { white-space: nowrap; }
+  #print .byroom tbody { break-inside: avoid; } #print .win .what th { color: var(--cat); font-size: 13pt; border: 0; padding-left: 0; }
   #print .win .prize th { background: #eef3f9; border-left: 4pt solid var(--cat); font-size: 11pt; } #print .win .prize { break-after: avoid; } #print .win .prize span { font-weight: 400; } #print .win td:first-child { width: 24pt; text-align: right; color: #444; } #print .win small { display: block; font-weight: 600; color: #000; } #print .win td:last-child { white-space: nowrap; }
   #print .lines { height: 70pt; border: .75pt solid #000; }
   #print .signs { display: flex; gap: 18pt; margin-top: 40pt; break-inside: avoid; } #print .signs div { flex: 1; } #print .signs span { display: block; border-top: 1pt solid #000; margin-bottom: 3pt; }

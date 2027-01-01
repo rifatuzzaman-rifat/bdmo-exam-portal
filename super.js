@@ -1,5 +1,5 @@
 // The superadmin's tab: locks, message, publishing, codes, people, backups and the activity log.
-import { esc, stamp, newCode, publishRules, publicPlan, readBundle } from './core.js';
+import { results, esc, stamp, newCode, publishRules, publicPlan, readBundle } from './core.js';
 import { paint, saveBackup } from './room-editor.js';
 import { studentsInfo } from './plan.js';
 import { readStudents, districtsOf, withoutRoom, seatsIn } from './students.js';
@@ -110,8 +110,10 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     }
     busy = ''; draw();
   };
+  // Finish does not work while the counts are locked.
+  const unfinished = () => { const open = store.marksPrivate ? results(store.setup, store.counts).cats.filter((m) => !m.isFinal).map((m) => m.name) : []; return open.length ? `\n\nResults not final yet: ${open.join(', ')}. Press Finish in Script checking before you lock.` : ''; };
   const actions = {
-    freeze: () => confirm('Lock all counts? Nobody can change a number until you reopen them.') && run('freeze', 'lock', () => s.freeze(true), 'Counts are locked.'),
+    freeze: () => confirm(`Lock all counts? Nobody can change a number until you reopen them.${unfinished()}`) && run('freeze', 'lock', () => s.freeze(true), 'Counts are locked.'),
     unfreeze: () => run('unfreeze', 'lock', () => s.freeze(false), 'Counts are open again.'),
     planlock: () => run('planlock', 'plan', () => s.lockPlan(true), 'Only superadmins can change the seat plan now.'),
     planopen: () => run('planopen', 'plan', () => s.lockPlan(false), 'The control room can change the seat plan now.'),
@@ -125,7 +127,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     alldistricts() { sheet.picked = new Set(sheet.list.map((x) => x.district)); draw(); },
     nodistricts() { sheet.picked.clear(); draw(); },
     sendstudents: () => confirm(`Put the information of ${chosen().length} students online? It replaces the list that is there now.`) && run('sendstudents', 'students', async () => { const list = chosen(); await s.putStudents(list, [...sheet.picked].filter(Boolean).sort()); sheet = null; info = await studentsInfo().catch(() => info); return list.length; }, (n) => `${n} students are online. Try one username on the student page.`),
-    dropstudents: () => confirm('Delete the student information from the internet? Students can still find their room.') && run('dropstudents', 'students', async () => { await s.putStudents([], []); info = null; }, 'The student information is deleted.'),
+    dropstudents: () => confirm('Delete the student information from the internet? Students can still find their room.\n\nPrint the final results first, because the names of the winners come from this list.') && run('dropstudents', 'students', async () => { await s.putStudents([], []); info = null; }, 'The student information is deleted.'),
     async copyrules() { try { await navigator.clipboard.writeText(publishRules(s.id)); notes.rules = { ok: true, text: 'Copied.' }; } catch { notes.rules = { ok: false, text: 'Select the text and copy it yourself.' }; } rulesOpen = true; draw(); },
     show() { showCodes = !showCodes; draw(); },
     make() { form.volunteer = newCode('vol'); form.control = newCode('ctl'); showCodes = true; notes.codes = { ok: true, text: 'Not saved yet. Press Save codes to start using these.' }; draw(); },
