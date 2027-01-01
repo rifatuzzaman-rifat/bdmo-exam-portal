@@ -43,9 +43,9 @@ export function summaryPages(setup, counts, { onlyMismatched = false, cats = CAT
     <tbody>${cats.map((c) => totals(CAT_NAME[c], sum.byCat[c])).join('')}${totals('<b>All</b>', sum.total)}</tbody></table>
     <p><small>Unaccounted adds the size of every room's difference, so +2 in one room does not hide −2 in another.</small></p>
     <h2>${onlyMismatched ? 'Rooms with a mismatch or conflict' : 'Rooms'}</h2>
-    ${rooms.length ? `<table><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Notes and conflicts</th></tr></thead><tbody>
-    ${rooms.map((r) => r.rows.map((x, i) => `<tr class="${x.unaccounted || x.conflict ? 'hot' : ''}"><td>${i ? '' : esc(r.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.seats)}</td><td>${n(x.sent)}</td><td>${n(x.returned)}</td><td>${n(x.present)}</td><td>${n(x.used)}</td><td>${s(x.unaccounted)}</td><td>${i ? '' : [clashText(r), ...r.notes.map((y) => `${esc(y.t)} (${esc(y.by)})`)].filter(Boolean).join('<br>')}</td></tr>`).join('')).join('')}
-    </tbody></table>` : '<p>None.</p>'}
+    ${rooms.length ? `<table class="byroom"><thead><tr><th>Room</th><th>Category</th><th>Seats</th><th>Sent</th><th>Returned</th><th>Present</th><th>Used</th><th>Unaccounted</th><th>Notes and conflicts</th></tr></thead>
+    ${rooms.map((r) => `<tbody>${r.rows.map((x, i) => `<tr class="${x.unaccounted || x.conflict ? 'hot' : ''}"><td>${i ? '' : esc(r.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.seats)}</td><td>${n(x.sent)}</td><td>${n(x.returned)}</td><td>${n(x.present)}</td><td>${n(x.used)}</td><td>${s(x.unaccounted)}</td><td>${i ? '' : [clashText(r), ...r.notes.map((y) => `${esc(y.t)} (${esc(y.by)})`)].filter(Boolean).join('<br>')}</td></tr>`).join('')}</tbody>`).join('')}
+    </table>` : '<p>None.</p>'}
     ${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>`;
 }
 
@@ -68,8 +68,8 @@ export function checkPages(setup, counts, cats = CATS) {
   const units = checkIns(setup, counts).filter((u) => u.rows.some((x) => cats.includes(x.cat))).sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0)), num = (...st) => units.filter((u) => st.includes(u.state)).length;
   return `<article>${head(setup, 'Handover: answer scripts')}${only(setup, cats)}
     <p><b>${num('ok')}</b> match, <b>${num('bad')}</b> do not match, <b>${num('part', 'novol')}</b> not finished, <b>${num('waiting')}</b> not received.</p>
-    <table><thead><tr><th>Room</th><th>Category</th><th>Present (volunteer)</th><th>Scripts received</th><th>Difference</th><th>Result</th><th>Brought by</th><th>Received by</th></tr></thead><tbody>
-    ${units.map((u) => u.rows.map((x, i) => `<tr class="${u.state === 'bad' ? 'hot' : ''}"><td>${i ? '' : esc(u.room.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.said)}</td><td>${n(x.got)}</td><td>${s(x.diff)}</td><td>${i ? '' : CHECK_STATE[u.state]}</td><td>${esc(x.broughtBy)}</td><td>${i ? '' : `${esc(u.receivers.join(', '))}${u.at ? `<br><small>${stamp(u.at)}</small>` : ''}`}</td></tr>`).join('')).join('')}</tbody></table>
+    <table class="byroom"><thead><tr><th>Room</th><th>Category</th><th>Present (volunteer)</th><th>Scripts received</th><th>Difference</th><th>Result</th><th>Brought by</th><th>Received by</th></tr></thead>
+    ${units.map((u) => `<tbody>${u.rows.map((x, i) => `<tr class="${u.state === 'bad' ? 'hot' : ''}"><td>${i ? '' : esc(u.room.name)}</td><td>${CAT_NAME[x.cat]}</td><td>${n(x.said)}</td><td>${n(x.got)}</td><td>${s(x.diff)}</td><td>${i ? '' : CHECK_STATE[u.state]}</td><td>${esc(x.broughtBy)}</td><td>${i ? '' : `${esc(u.receivers.join(', '))}${u.at ? `<br><small>${stamp(u.at)}</small>` : ''}`}</td></tr>`).join('')}</tbody>`).join('')}</table>
     ${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
 }
 
@@ -79,7 +79,7 @@ function winnersTable(m, get) {
   const all = new Map(m.winners.map((w) => [w, get?.(m.cat, w.name) || {}])), named = [...all.values()].some((x) => x.who || x.state === 'none');
   const note = (x) => (x.state === 'ok' ? '' : `<small>Check: ${x.state === 'other' ? `this username is in ${CAT_NAME[x.cat]}` : x.state === 'none' ? 'not in the student list' : 'the name could not be loaded'}</small>`);
   const cols = named ? ['', 'Username', 'Name', 'Class', 'District', 'Mark'] : ['', 'Username', 'Mark'];
-  return `<table class="win${named ? ' named' : ''}"><thead><tr>${cols.map((x) => `<th>${x}</th>`).join('')}</tr></thead>${prizeList(m).filter((p) => p.list.length).map((p) => `<tbody><tr class="prize"><th colspan="${cols.length}">${p.name} <span>${p.list.length}</span></th></tr>${p.list.map((w, i) => { const x = all.get(w), { who } = x; return `<tr><td>${i + 1}</td><td><b>${esc(w.name)}</b></td>${named ? `<td>${esc(who?.n || '')}${note(x)}</td><td>${esc(classOf(who) || '–')}</td><td>${esc(who?.d || '–')}</td>` : ''}<td>${markText(w)}</td></tr>`; }).join('')}</tbody>`).join('')}</table>`;
+  return `<table class="win${named ? ' named' : ''}"><thead><tr class="what"><th colspan="${cols.length}">${m.name}: winners</th></tr><tr>${cols.map((x) => `<th>${x}</th>`).join('')}</tr></thead>${prizeList(m).filter((p) => p.list.length).map((p) => `<tbody><tr class="prize"><th colspan="${cols.length}">${p.name} <span>${p.list.length}</span></th></tr>${p.list.map((w, i) => { const x = all.get(w), { who } = x; return `<tr><td>${i + 1}</td><td><b>${esc(w.name)}</b></td>${named ? `<td>${esc(who?.n || '')}${note(x)}</td><td>${esc(classOf(who) || '–')}</td><td>${esc(who?.d || '–')}</td>` : ''}<td>${markText(w)}</td></tr>`; }).join('')}</tbody>`).join('')}</table>`;
 }
 function marksTable(m) {
   const line = (name, list, total) => `<tr><td>${name}</td>${list.map((v) => `<td>${n(v)}</td>`).join('')}<td><b>${n(total)}</b></td></tr>`;
@@ -98,7 +98,7 @@ const facts = (list) => `<div class="facts">${list.map(([name, v]) => `<div><b>$
 const leftBox = (title, list) => (list.length ? `<div class="left"><b>${title}</b><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '');
 const categoryResult = (setup, m, get) => `<article class="result r-${m.cat}">${head(setup, 'Results')}${band(m.name, m.isFinal ? 'FINAL' : 'NOT FINAL', m.isFinal)}
     ${leftBox('Still to do', m.left)}${facts([['Present', m.present], ['Scripts', m.received], ['Cutmark', m.cut], ['Second check', m.sent], ['Winners', m.winners.length]])}
-    <h2>Winners</h2>${m.winners.length ? winnersTable(m, get) : '<p>None entered.</p>'}<div class="keep"><h2>Script checking</h2>${marksTable(m)}</div>${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
+    ${leftBox('Note', m.notes)}${m.winners.length ? winnersTable(m, get) : '<h2>Winners</h2><p>None entered.</p>'}<div class="keep"><h2>Script checking</h2>${marksTable(m)}</div>${signs(['Counted by', 'Checked by', 'Academic team'])}</article>`;
 // Results of one category, as soon as it is finished.
 export const resultPage = (setup, counts, cat, get = null) => { const m = results(setup, counts).cats.find((x) => x.cat === cat); return m ? categoryResult(setup, m, get) : marksPage(setup, counts, cat); };
 // Results of all categories: one page that compares them, then the page of each category.
@@ -109,7 +109,7 @@ export function resultPages(setup, counts, get = null) {
     ${facts([['Present', sum((m) => m.present)], ['Scripts', sum((m) => m.received)], ['Second check', sum((m) => m.sent)], ['Winners', sum((m) => m.winners.length)]])}
     <table class="nums"><thead><tr><th>Category</th><th>Present</th><th>Scripts</th><th>Cutmark</th><th>Second check</th>${prizes.map((p) => `<th>${p.name}</th>`).join('')}<th>All winners</th><th>Result</th></tr></thead><tbody>
     ${r.cats.map((m) => `<tr><td><b>${m.name}</b></td><td>${n(m.present)}</td><td>${n(m.received)}</td><td>${n(m.cut)}</td><td>${n(m.sent)}</td>${prizeList(m).map((p) => `<td>${p.list.length}</td>`).join('')}<td><b>${m.winners.length}</b></td><td>${m.isFinal ? '<b>Final</b>' : 'Not final'}</td></tr>`).join('')}</tbody></table>
-    ${leftBox('Still to do', r.left)}${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>${r.cats.filter((m) => m.state !== 'none').map((m) => categoryResult(setup, m, get)).join('')}`;
+    ${leftBox('Still to do', r.left)}${leftBox('Note', r.cats.flatMap((m) => m.notes.map((x) => `${m.name}: ${x}`)))}${signs(['Prepared by', 'Checked by', 'Academic team'])}</article>${r.cats.filter((m) => m.state !== 'none').map((m) => categoryResult(setup, m, get)).join('')}`;
 }
 
 export function printPages(html) {

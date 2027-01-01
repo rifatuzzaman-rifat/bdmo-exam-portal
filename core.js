@@ -258,6 +258,7 @@ export function marking(setup, counts, cat) {
   const done = regValue(w[`${cat}.${DONE}`]), closed = winners.length > 0 && done === doneText(winners) && !isConflict(w[`${cat}.${DONE}`]);
   return {
     cat, clashes, used: units.length > 0 || firstTotal !== null, received: got.length ? got.reduce((a, r) => a + r.got, 0) : null, waiting: units.length - got.length,
+    twoCounts: units.filter((r) => r.clash).length, uncounted: units.filter((r) => r.said === null || r.unsettled).length, unequal: units.filter((r) => r.diff && !r.clash && !r.unsettled).length,
     first, firstTotal, second, secondTotal: addUp(second), cut, sent, rough, final, expected, finalTotal, ranks, winners, closed, reopened: !!done && !closed,
     state: winners.length ? 'done' : finalTotal !== null ? 'winners' : final.some((v) => v !== null) ? 'rough' : sent !== null ? 'second' : first.some((v) => v !== null) ? 'first' : 'none',
   };
@@ -553,7 +554,7 @@ export function finalReport(setup, counts, help = []) {
   const cats = CATS.filter((c) => all.some((x) => x.cat === c)).map((c) => line(CAT_NAME[c], all.filter((x) => x.cat === c), got.filter((x) => x.cat === c)));
   const left = [
     [sum.conflicts, 'count in conflict', 'counts in conflict'], [sum.total.incomplete, 'category not counted', 'categories not counted'],
-    [got.filter((x) => x.got === null).length, 'script count missing', 'script counts missing'],
+    [got.filter((x) => x.clash).length, 'script count in conflict', 'script counts in conflict'], [got.filter((x) => x.got === null && !x.clash).length, 'script count missing', 'script counts missing'],
     [help.filter((x) => ['open', 'seen', 'coming'].includes(x.state)).length, 'help request open', 'help requests open'],
   ].filter(([n]) => n).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   const papers = sum.rooms.flatMap((r) => r.rows.filter((x) => x.unaccounted).map((x) => ({ room: r.name, cat: CAT_NAME[x.cat], diff: x.unaccounted })));
@@ -591,6 +592,8 @@ export function markProblems(m) {
     const n = known.filter((w) => w.mark === r.mark && w.net === r.net).length;
     if (n > (r.n || 0)) out.push(`${n} ${n === 1 ? 'winner has' : 'winners have'} the mark ${markText(r)}, but the rough check has ${r.n || 0}`);
   }
+  // Two people can add the same winner at the same time.
+  for (const name of new Set(m.winners.map((w) => w.name))) { const n = m.winners.filter((w) => w.name === name).length; if (n > 1) out.push(`${name} is in the list ${n === 2 ? 'twice' : `${n} times`}`); }
   for (let i = 1; i < order.length; i++) {
     const better = known.filter((w) => order.indexOf(w.place) < i), here = known.filter((w) => w.place === order[i]), high = here.find((w) => better.some((b) => byMark(w, b) < 0));
     if (high) out.push(`${PLACES[order[i]]} ${high.name} has a higher mark than somebody with a better prize`);
@@ -599,11 +602,15 @@ export function markProblems(m) {
 }
 export function results(setup, counts) {
   const attendance = finalReport(setup, counts).cats, cats = CATS.map((c) => marking(setup, counts, c)).filter((m) => m.used).map((m) => {
-    const left = [...(m.waiting ? [`${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []),
+    const left = [...(m.waiting ? [`${m.waiting} ${m.waiting === 1 ? 'room has' : 'rooms have'} not handed in scripts`] : []), ...(m.twoCounts ? [`${m.twoCounts} ${m.twoCounts === 1 ? 'room has' : 'rooms have'} two different script counts in Handover`] : []),
       ...(m.finalTotal === null ? [m.state === 'first' && m.firstTotal !== null ? 'cutmark not set' : TODO[m.state] || TODO.rough] : []), ...markProblems(m)];
     const ready = !left.length && m.winners.length > 0; // only Finish is left
     if (!m.winners.length) { if (m.finalTotal !== null) left.push('no winners entered'); } else if (!m.closed) left.push(m.reopened ? 'the winners changed after Finish was pressed' : 'the list of winners is not finished');
-    return { ...m, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, left, ready, isFinal: !left.length };
+    // Worth knowing, but no reason to hold up the results.
+    const plain = m.winners.filter((w) => w.mark === null).length, rooms = (n) => `${n} ${n === 1 ? 'room' : 'rooms'}`;
+    const notes = [...(m.unequal ? [`scripts and students present are different in ${rooms(m.unequal)}, see Handover`] : []), ...(m.uncounted ? [`Present is not settled in ${rooms(m.uncounted)}, so that number is not complete`] : []),
+      ...(plain ? [`${plain} ${plain === 1 ? 'winner has' : 'winners have'} no mark, so the order could not be checked`] : [])];
+    return { ...m, notes, name: CAT_NAME[m.cat], present: attendance.find((x) => x.name === CAT_NAME[m.cat])?.present || null, left, ready, isFinal: !left.length };
   });
   return { cats, isFinal: cats.length > 0 && cats.every((m) => m.isFinal), left: cats.length ? cats.flatMap((m) => m.left.map((x) => `${m.name}: ${x}`)) : ['no scripts yet'] };
 }
