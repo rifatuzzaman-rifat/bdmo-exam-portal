@@ -77,7 +77,7 @@ The room report and the control room show nothing until a person is let in. The 
 - People with the control room code wait too. Somebody already in the control room, or a superadmin, lets them in.
 - Superadmins use their password and need no approval.
 - Signing in and approval need internet. Approve everyone's own phone the day before.
-- An approval belongs to that browser on that phone. It ends when the code changes or a superadmin removes the person. A phone that is offline finds out when it is online again.
+- An approval belongs to that browser on that phone. It ends when the code changes or a superadmin removes the person. A removed person can enter the code to ask again, and waits for approval like everyone else. A phone that is offline finds out when it is online again.
 - Counts not sent stay on the phone while a person waits, and go after approval.
 - The limits are in `firestore.rules`, so they hold even if somebody changes the page.
 - When updating from an earlier version, put the website online first and publish the rules after it. Older pages cannot sign in with the new rules.

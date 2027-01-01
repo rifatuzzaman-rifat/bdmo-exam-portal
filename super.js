@@ -68,7 +68,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
     const list = d.members.filter((m) => m.role !== 'removed' && !['waiting', 'declined'].includes(m.state) && m.code === codes[m.role]).sort((a, b) => b.at - a.at), out = d.members.filter((m) => m.role === 'removed');
     const row = (m, action) => { const p = seen.get(m.id); return `<li><b>${esc(m.name || 'Unknown')}</b><span>${action}</span><small>${m.role === 'removed' ? 'Removed' : m.role === 'control' ? 'Control room' : 'Volunteer'}, ${m.role === 'removed' ? '' : 'signed in '}${stamp(m.at)}${p ? `, last seen ${stamp(p.at)}` : ''}</small></li>`; };
     return `<div class="card"><div class="cardhead"><h2>Who is signed in</h2><span class="pill">${list.length}</span></div>
-      <p class="quiet">One line for each phone or computer. A removed person who still knows the code can come back on another device, so change the code too.</p>
+      <p class="quiet">One line for each phone or computer. A removed person is signed out at once. If they still know the code they can ask again, and they get in only if somebody approves them.</p>
       ${list.length ? `<ul class="people plain">${list.map((m) => row(m, `<button class="link" data-su="remove" data-id="${esc(m.id)}">Remove</button>`)).join('')}</ul>` : '<p class="quiet">Nobody is signed in with the current codes.</p>'}
       ${out.length ? `<details><summary>${out.length} removed</summary><ul class="people plain">${out.map((m) => row(m, `<button class="link" data-su="allow" data-id="${esc(m.id)}">Let back in</button>`)).join('')}</ul></details>` : ''}${note('people')}</div>`;
   }
@@ -136,7 +136,7 @@ export function superDesk(el, store, { livePlan, published, updateStudents }) {
       if (!confirm('Save the new codes? Everyone who used a code that changed is signed out, must type the new one, and waits for approval again.')) return;
       return run('codes', 'codes', async () => { await s.setCodes(c); delete form.volunteer; delete form.control; }, 'Codes changed. Give the new ones to your team.');
     },
-    remove(b) { const m = by('members', b); if (confirm(`Remove ${m.name}?`)) return run('remove', 'people', () => s.remove(m), `${m.name} is removed. Change the code too if they still know it.`); },
+    remove(b) { const m = by('members', b); if (confirm(`Remove ${m.name}?`)) return run('remove', 'people', () => s.remove(m), `${m.name} is removed. They can ask again with the code, and then wait for approval.`); },
     allow(b) { const m = by('members', b); return run('allow', 'people', () => s.allow(m), `${m.name} can enter the code again, and then waits for approval.`); },
     add() {
       const name = form.newname?.trim(), mail = form.newmail?.trim(), id = needId ? form.newid?.trim() : '';

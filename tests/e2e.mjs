@@ -496,9 +496,9 @@ try {
   step('the first superadmin adds and removes another, and a stolen address gives no power');
 
   // People and codes
-  await w.page.locator('.plain li', { hasText: 'Rahim' }).first().locator('[data-su=remove]').click(); await note('Rahim is removed'); await has(a.page, '#alerts', 'removed this device');
-  await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#join .bad', 'removed this device');
-  await w.page.click('summary:has-text("1 removed")'); await su('allow'); await note('can enter the code again'); await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live');
+  await w.page.locator('.plain li', { hasText: 'Rahim' }).first().locator('[data-su=remove]').click(); await note('Rahim is removed'); await has(a.page, '#alerts', 'enter the code to ask again'); await bare(a.page); await a.shot('removed');
+  await a.page.reload(); await has(a.page, '#alerts', 'enter the code to ask again'); await bare(a.page); // still out after a reload
+  await joinAs(a.page, 'Rahim', 'new-code-2027'); await has(a.page, '#status', 'Live'); // asked again, and approved again
   await w.page.fill('[data-f=volunteer]', 'short'); await su('codes'); await note('at least 8'); await su('make'); const fresh = await field(w.page, 'Volunteer code').inputValue(), ctl = await field(w.page, 'Control room code').inputValue(); await su('codes'); await note('Codes changed');
   await has(a.page, '#status', 'Not connected'); await has(c.page, '#status', 'Not connected'); // open pages find out by themselves
   await bare(a.page); await bare(c.page); await joinAs(a.page, 'Rahim', fresh); await has(a.page, '#status', 'all sent');

@@ -279,8 +279,8 @@ export function createStore({ page }) {
       if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return; // not the server's answer
       const me = snap.data();
       if (me?.role === 'removed') { removed = true; stopData(); setStatus('needcode'); return; }
-      if (removed) { removed = false; setStatus('needcode', 'You can come back in. Enter the code.'); return; }
-      if (!me) { cleared = false; stopData(); return setStatus('needcode'); }
+      removed = false;
+      if (!me) { cleared = false; stopData(); return setStatus('needcode', who().role ? 'You were signed out by the superadmin. To come back, enter the code to ask again.' : ''); }
       if (me.state === 'waiting' || me.state === 'declined') {
         cleared = false; stopData();
         setStatus(me.state === 'waiting' ? 'waiting' : 'needcode', me.state === 'waiting' ? '' : 'Your request was declined. Talk to the control room, then enter the code to ask again.');
@@ -670,7 +670,13 @@ export function createStore({ page }) {
       t.set(refLocks(), { ...now, by: who().name || '', at: fb.serverTimestamp() });
       return `${changed.join(' and ') || 'No'} code changed`; // never the codes themselves
     }),
-    remove: (m) => act('people', `${m.name} removed (${m.role === 'control' ? 'control room' : 'volunteer'})`, (t) => { t.update(fb.doc(db, 'members', m.id), { role: 'removed', at: fb.serverTimestamp() }); }),
+    // Takes the approval away, then clears the person so they can ask again. The rules allow this only in two steps.
+    // If the second step fails they stay out, in the list with the "Let back in" button.
+    async remove(m) {
+      const ref = fb.doc(db, 'members', m.id);
+      await act('people', `${m.name} removed (${m.role === 'control' ? 'control room' : 'volunteer'})`, (t) => { t.update(ref, { role: 'removed', at: fb.serverTimestamp() }); });
+      await fb.runTransaction(db, async (t) => { t.delete(ref); }).catch(() => {});
+    },
     allow: (m) => act('people', `${m.name} can sign in again`, (t) => { t.delete(fb.doc(db, 'members', m.id)); }),
     // Makes the account with a password nobody knows, then emails the person a link to choose their own.
     async add(name, email, id = '') {
