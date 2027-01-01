@@ -74,7 +74,9 @@ try {
     await s.page.click('.menu .team'); await s.page.waitForURL('**/team.html'); if (f === 'report.html') await s.shot('team', { fullPage: true });
     await s.page.click(`.door[href="${f}"]`); await s.page.waitForURL(`**/${f}`); await s.page.click('.brand a'); await s.page.waitForURL('**/index.html');
   }
+  const videos = []; s.page.on('request', (r) => { if (r.url().endsWith('.mp4')) videos.push(r.url()); });
   await s.page.click('.door[href="seat.html"]'); await s.page.waitForURL('**/seat.html');
+  await has(s.page, '.guide summary', 'ভিডিওতে দেখো'); assert.equal(videos.length, 0, 'the guide video waits until it is opened'); await s.page.click('.guide summary'); await s.page.waitForTimeout(300); assert.ok(videos.length, 'opening the guide loads it'); await s.page.click('.guide summary');
   await s.page.locator('#event b').waitFor();
   await s.page.fill('#roll', '১১৪৪৬২'); await s.page.click('.big'); await has(s.page, '#result', 'তোমার ক্যাটাগরি কোনটি');
   await s.page.click('#result [data-switch=P]'); await has(s.page, '.roomno', 'S 401');

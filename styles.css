@@ -288,3 +288,10 @@ button[aria-busy=true]:disabled { opacity: .85; }
   .student main { grid-column: 2; width: 100%; padding: 36px 0 16px; align-content: start; } .student #find { margin-top: 0; padding: 26px; } .student footer { grid-column: 1 / -1; position: static; margin: 28px calc(-1 * max(32px, calc(50vw - 600px))) 0; } .student .foot { max-width: 1232px; }
 }
 @media (max-width: 370px) { .place:has(.two) { flex-direction: column; align-items: flex-start; } }
+/* The guide videos: one row until somebody opens it */
+.guide { padding: 6px 18px; gap: 0; } .guide[open] { padding-bottom: 18px; }
+.guide summary { display: flex; align-items: center; gap: 14px; color: var(--deep); list-style: none; } .guide summary::-webkit-details-marker { display: none; }
+.guide summary::before { content: '\25B6\FE0E'; flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 15px; padding-left: 3px; }
+.guide[open] summary::before { content: '✕'; padding-left: 0; }
+.guide b, .guide small { display: block; } .guide small { font-weight: 400; }
+.guide video { display: block; width: 100%; max-width: 360px; height: auto; aspect-ratio: 9 / 16; margin: 8px auto 0; border-radius: 12px; background: var(--deep); }
