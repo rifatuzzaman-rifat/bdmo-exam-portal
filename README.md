@@ -1,10 +1,11 @@
 # BdMO exam portal
 
-A website for exam day. The main address opens a landing page that links to the three working pages:
+A website for exam day. The main address opens a home page for students. The pages are:
 
 | Page | Who uses it | What it does |
 |---|---|---|
-| `index.html` | Everyone | Landing page with links to the other three. |
+| `index.html` | Everyone | Home page for students: the way to the seat finder and the exam times. The ☰ menu has Team login. |
+| `team.html` | Volunteers, control room | Links to the room report and the control room, away from the students' home page. |
 | `seat.html` | Students, and volunteers at the gate | The username (roll number) gives the room, time and venue. The category is found by itself when the student information is online. Otherwise the person is asked for it. Bangla first, with an English switch. |
 | `help.html` | Old links | The seat helper was here. It now opens the student page. |
 | `report.html` | Volunteers | Seats, Sent, Returned and Present for each room, with notes. |
