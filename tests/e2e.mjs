@@ -170,7 +170,11 @@ try {
   assert.equal(await c.page.locator('.desk .request.open').count(), 1, 'sent exactly once');
   await c.page.evaluate(() => scrollTo(0, 0)); await c.shot('help-control');
   await a.page.click('.request:has-text("Projector") [data-cancel]'); await has(c.page, '.pill', '0 waiting');
-  assert.equal(await b.page.locator('#help .request').count(), 0, 'other volunteers do not see it');
+  // Every volunteer sees it and can reply. Only the control room can finish it.
+  await has(b.page, '.team-help .coming', '5 more <Primary>'); await has(b.page, '.team-help .coming', 'Rahim'); await has(b.page, '.team-help .reply', 'Sending 5 with Mitu'); await has(b.page, '.team-help summary', '1 finished');
+  assert.equal(await b.page.locator('[data-set], [data-cancel]').count(), 0); await b.page.fill('.team-help [data-reply]', 'I have 3 spare'); await b.page.click('.team-help .replybox button');
+  for (const x of [a, b, c]) await has(x.page, '.reply', 'I have 3 spare'); await has(c.page, '.desk .reply', 'Karim'); await has(a.page, '#help .state', 'on the way'); assert.equal(await b.page.locator('[data-reply]').inputValue(), '');
+  await a.page.fill('#help > .card .replybox input', 'Thank you'); await a.page.click('#help > .card .replybox button'); await has(b.page, '.team-help .reply', 'Thank you'); assert.ok(await wide(b.page) <= 0); await b.shot('help-team');
   await c.page.click('.desk > .request [data-set=resolved]'); await has(a.page, '#help .state', 'Resolved'); await has(c.page, '.desk', '2 finished'); await has(c.page, '.desk', 'No one is waiting');
   assert.equal(await c.page.title(), 'BdMO control room'); await c.page.click('[data-tab=live]');
   step('help request sent, answered, resolved; offline one is marked unsent and goes once');

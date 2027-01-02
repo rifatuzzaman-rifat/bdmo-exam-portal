@@ -1,0 +1,189 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Superadmins sign in with an email and password. The list is admins/{user ID}, never an email
+    // address, because anyone can register an account with somebody else's address.
+    // The first one is added by hand in the Firebase console and has no addedBy field. Only that
+    // person can add or remove others, and nobody can remove them from the site.
+    // The sign-in type is checked first, so volunteers never cost an extra read.
+    function superadmin() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password'
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function firstSuperadmin() {
+      return superadmin() && !('addedBy' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data);
+    }
+    // portal/state holds the locks. Until a superadmin signs in for the first time it does not
+    // exist, and everything works with the two codes alone.
+    function state(key, otherwise) {
+      let p = /databases/$(database)/documents/portal/state;
+      return exists(p) ? get(p).data.get(key, otherwise) : otherwise;
+    }
+
+    // The access codes live in private/codes. Only a superadmin or the Firebase console can see or change them.
+    function codes() {
+      return get(/databases/$(database)/documents/private/codes).data;
+    }
+    function codeIsRight(role, code) {
+      return role in ['volunteer', 'control']
+        && code is string && code.size() >= 8
+        && code == codes()[role];
+    }
+    // Checked on every request, so changing a code signs everyone with the old one out.
+    // The right code alone opens nothing: somebody in the control room or a superadmin must approve the person.
+    function hasRole(roles) {
+      let m = get(/databases/$(database)/documents/members/$(request.auth.uid)).data;
+      return m.role in roles && m.get('state', '') == 'approved' && codeIsRight(m.role, m.code);
+    }
+    function staff() { return request.auth != null && (superadmin() || hasRole(['volunteer', 'control'])); }
+    function control() { return request.auth != null && (superadmin() || hasRole(['control'])); }
+
+    match /admins/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
+      allow list: if superadmin();
+      allow create: if firstSuperadmin()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'addedBy', 'at'])
+        && request.resource.data.addedBy == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.email is string && request.resource.data.email.size() <= 200;
+      allow delete: if firstSuperadmin() && 'addedBy' in resource.data;
+    }
+
+    match /private/codes {
+      allow get: if superadmin();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(['volunteer', 'control'])
+        && request.resource.data.volunteer is string && request.resource.data.volunteer.size() >= 8 && request.resource.data.volunteer.size() <= 60
+        && request.resource.data.control is string && request.resource.data.control.size() >= 8 && request.resource.data.control.size() <= 60
+        && request.resource.data.volunteer != request.resource.data.control;
+    }
+
+    // Nothing is stored here. The control room page asks for it to learn that these rules keep winners private.
+    match /private/marking {
+      allow get: if control();
+    }
+
+    // A person who was removed stays out until a superadmin lets them back in.
+    match /members/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || superadmin());
+      allow list: if superadmin() || (control() && (resource.data.get('state', '') == 'waiting'
+        || (resource.data.get('state', '') == 'approved' && resource.data.role == 'volunteer')));
+      // Let a waiting person in, or say no. Nothing else about them can be changed.
+      allow update: if control() && resource.data.get('state', '') == 'waiting'
+        && request.resource.data.state in ['approved', 'declined']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'okBy', 'okAt'])
+        && request.resource.data.okBy is string && request.resource.data.okBy.size() <= 60 && request.resource.data.okAt == request.time;
+      allow update: if superadmin() && request.resource.data.role == 'removed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'at']);
+      allow delete: if superadmin() && resource.data.role == 'removed';
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && (resource == null || resource.data.role != 'removed')
+        && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'at', 'state'])
+        // Everyone starts by waiting. Only a change of name keeps an approval, never a new code or role.
+        && (request.resource.data.state == 'waiting' || (resource != null && resource.data.get('state', '') == 'approved'
+          && request.resource.data.state == 'approved' && request.resource.data.role == resource.data.role && request.resource.data.code == resource.data.code))
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && codeIsRight(request.resource.data.role, request.resource.data.code);
+    }
+
+    match /portal/current {
+      allow get: if staff();
+      allow create, update: if (superadmin() || (control() && state('planLocked', false) == false))
+        && request.resource.data.keys().hasOnly(['json', 'rev', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 400000
+        && request.resource.data.rev is int
+        && (resource == null || request.resource.data.rev > resource.data.rev);
+    }
+
+    // planLocked: only superadmins may change the seat plan. frozen: the event whose counts are locked.
+    match /portal/state {
+      allow get: if staff();
+      allow create, update: if superadmin()
+        && request.resource.data.keys().hasOnly(['planLocked', 'frozen', 'message', 'at', 'by'])
+        && request.resource.data.planLocked is bool
+        && request.resource.data.frozen is string && request.resource.data.frozen.size() <= 60
+        && request.resource.data.message is map
+        && request.resource.data.message.get('text', '') is string && request.resource.data.message.get('text', '').size() <= 300;
+    }
+
+    // While counts are locked nobody can write them, not even a superadmin. Reopen first.
+    // A volunteer changes only the rooms assigned to them. The control room works in every room.
+    match /events/{eventId}/counts/{roomId} {
+      function assignedToMe() {
+        let p = /databases/$(database)/documents/assign/$(roomId);
+        return exists(p) && get(p).data.uid == request.auth.uid;
+      }
+      // Script checking is for the control room and superadmins, above all the winners' names.
+      allow get: if control() || (staff() && !roomId.matches('.*~(marks|prizes)'));
+      allow list: if control();
+      allow create, update: if staff() && (control() || assignedToMe()) && state('frozen', '') != eventId
+        && request.resource.data.keys().hasOnly(['json', 'by', 'at'])
+        && request.resource.data.json is string && request.resource.data.json.size() < 200000;
+    }
+
+    // Which volunteer counts in which room, one document for each room. An empty uid means nobody.
+    // It is kept outside the events, so assignments made before a rehearsal survive "Start fresh".
+    match /assign/{roomId} {
+      allow read: if staff();
+      allow create, update: if control()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'by', 'at'])
+        && request.resource.data.uid is string && request.resource.data.uid.size() <= 128
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.by is string && request.resource.data.by.size() <= 60
+        && request.resource.data.at == request.time;
+    }
+
+    // Who has which room open. Each phone writes only its own line, and only the control room reads them.
+    match /events/{eventId}/presence/{uid} {
+      allow read: if control();
+      allow create, update: if staff() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'room', 'state', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 60
+        && request.resource.data.state in ['here', 'away']
+        && request.resource.data.at == request.time;
+    }
+
+    // Help requests. A volunteer sees and can cancel only their own. The control room answers them.
+    match /events/{eventId}/help/{helpId} {
+      function onlyChanges(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys) && request.resource.data.stateAt == request.time;
+      }
+      allow get: if staff() && (resource == null || resource.data.uid == request.auth.uid || control());
+      allow list: if (staff() && resource.data.uid == request.auth.uid) || control();
+      allow create: if staff()
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'room', 'roomName', 'kind', 'text', 'made', 'state', 'stateAt', 'by', 'replies'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 60
+        && request.resource.data.roomName is string && request.resource.data.roomName.size() <= 60
+        && request.resource.data.kind in ['questions', 'papers', 'people', 'teacher', 'medical', 'other']
+        && request.resource.data.text is string && request.resource.data.text.size() <= 300
+        && request.resource.data.made is number
+        && request.resource.data.state == 'open' && request.resource.data.by == '' && request.resource.data.replies.size() == 0
+        && request.resource.data.stateAt == request.time;
+      allow update: if (control() && onlyChanges(['state', 'stateAt', 'by', 'replies'])
+          && request.resource.data.state in ['seen', 'coming', 'resolved']
+          && request.resource.data.by is string && request.resource.data.by.size() <= 60
+          && request.resource.data.replies is list && request.resource.data.replies.size() <= 30)
+        || (staff() && resource.data.uid == request.auth.uid && onlyChanges(['state', 'stateAt'])
+          && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled');
+    }
+
+    // The activity log. Entries can be added but never changed or deleted, not even by a superadmin.
+    match /log/{id} {
+      allow read: if superadmin();
+      allow create: if staff()
+        && (request.resource.data.kind in ['counts', 'plan'] || (request.resource.data.kind in ['approve', 'assign'] && control()) || superadmin())
+        && request.resource.data.keys().hasOnly(['kind', 'uid', 'name', 'event', 'room', 'text', 'at'])
+        && request.resource.data.kind is string && request.resource.data.kind.size() <= 20
+        && request.resource.data.uid == request.auth.uid && request.resource.data.at == request.time
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60
+        && request.resource.data.event is string && request.resource.data.event.size() <= 60
+        && request.resource.data.room is string && request.resource.data.room.size() <= 80
+        && request.resource.data.text is string && request.resource.data.text.size() <= 3000;
+    }
+
+    // Everything else is closed. Counts, plans and log entries can never be deleted from the site.
+  }
+}

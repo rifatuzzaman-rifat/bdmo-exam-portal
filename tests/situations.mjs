@@ -50,7 +50,7 @@ async function person(role, rooms = []) {
 async function test(name, f) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const all = [], who = async (...a) => { const p = await person(...a); all.push(p); return p; };
-  try { await f(who); console.log('ok -', name); } catch (e) { failed++; console.log('FAILED -', name, '\n  ', String(e.message).split('\n').slice(0, 4).join('\n   ')); }
+  try { await f(who); console.log('ok -', name); } catch (e) { failed++; console.log('FAILED -', name, '\n  ', String(e.message).split('\n').slice(0, 4).join('\n   '), String(e.stack).match(/situations.mjs:\d+/g)?.[0]); }
   for (const p of all) await p.ctx.close();
 }
 await test('script checking goes from the stacks to the winners', async (who) => {
@@ -241,6 +241,24 @@ await test('the real seat plan, where one room has all four categories, fits a p
   const v = await who('volunteer', [room.id]), c = await who('control');
   for (const w of [320, 360, 390, 412]) { await v.page.setViewportSize({ width: w, height: 800 }); assert.equal(await v.page.evaluate(() => [...document.querySelectorAll('.roombtn .marks span')].filter((x) => x.getBoundingClientRect().right > x.closest('.roombtn').getBoundingClientRect().right - 8).length), 0, `width ${w}`); }
   await has(c.page, '#live .banner.bad', `${room.name} (10:00 AM and 2:00 PM)`);
+});
+await test('messages reach the whole team, also when the rules are published later', async (who) => {
+  const old = readFileSync('tests/firestore-before-team-messages.rules', 'utf8'); await setRules(old); await pause(300);
+  const a = await who('volunteer', ['s-401']), b = await who('volunteer', ['s-305']), c = await who('control');
+  const send = async (p, text) => { await p.click('[data-ask]'); await p.click('.kind:has-text("Something")'); await p.fill('[name=text]', text); await p.click('.ask-form .big'); };
+  await send(a.page, 'Fan is broken'); await has(c.page, '.desk .open', 'Fan is broken'); await has(a.page, '#help .state', 'Waiting for the control room');
+  assert.equal(await b.page.locator('.team-help, [data-reply]').count(), 0); await b.page.locator('[data-ask]').waitFor(); assert.equal(await a.page.locator('[data-reply]').count(), 0);
+  await setRules(rules); await b.page.reload(); await has(b.page, '.team-help .open', 'Fan is broken'); await has(b.page, '.team-help .open', a.name);
+  // A message that comes while numbers are typed does not move the room
+  await b.open('s-305'); assert.equal(await b.page.locator('.team-help .request').count(), 0); const top = () => b.page.locator('#room').evaluate((x) => x.offsetTop), before = await top();
+  await c.page.click('[data-tab=work]'); await send(c.page, 'All rooms: collect the scripts now'); await has(b.page, '.team-help .pill', '2 open'); assert.equal(await top(), before);
+  await b.page.click('[data-team]'); await has(b.page, '.team-help .open', 'All rooms: collect'); await has(b.page, '.team-help .open', c.name);
+  await b.page.locator('.team-help .request', { hasText: 'Fan' }).locator('input').fill('My reply'); await b.ctx.setOffline(true); await b.page.locator('.team-help .request', { hasText: 'Fan' }).locator('.replybox button').click(); await has(b.page, '#help .banner', 'did not send');
+  assert.equal(await b.page.locator('.team-help .request', { hasText: 'Fan' }).locator('input').inputValue(), 'My reply'); await b.ctx.setOffline(false); await b.page.locator('.team-help .request', { hasText: 'Fan' }).locator('.replybox button').click(); await has(c.page, '.desk .reply', 'My reply');
+  await has(c.page, '.desk .open .reply', 'My reply'); // still waiting for the control room
+  await c.page.locator('.desk .request', { hasText: 'Fan' }).locator('[data-set=resolved]').click(); await has(b.page, '.team-help summary', '1 finished');
+  await b.page.setViewportSize({ width: 320, height: 800 }); assert.equal(await b.page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await c.page.locator('.desk .request', { hasText: 'All rooms' }).locator('[data-set=resolved]').click(); await has(b.page, '.team-help .pill', '0 open');
 });
 await test('the room report shows only the exam that is running', async (who) => {
   const real = JSON.parse(readFileSync('data.json')), { rooms } = real, four = rooms.filter((r) => Object.keys(r.cats).length === 4)[1].id, late = rooms.find((r) => Object.keys(r.cats).join() === 'HS').id;

@@ -144,13 +144,22 @@ service cloud.firestore {
         && request.resource.data.at == request.time;
     }
 
-    // Help requests. A volunteer sees and can cancel only their own. The control room answers them.
+    // Help requests. Everyone in the team sees them and can reply. Only the control room marks them seen,
+    // coming or resolved, and a volunteer can cancel only their own.
     match /events/{eventId}/help/{helpId} {
       function onlyChanges(keys) {
         return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys) && request.resource.data.stateAt == request.time;
       }
-      allow get: if staff() && (resource == null || resource.data.uid == request.auth.uid || control());
-      allow list: if (staff() && resource.data.uid == request.auth.uid) || control();
+      // One new reply at the end. Nothing that is already written can be changed.
+      function onlyAddsReply() {
+        let old = resource.data.replies;
+        let now = request.resource.data.replies;
+        let r = now[old.size()];
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies'])
+          && now.size() <= 30 && now == old.concat([r]) && r.keys().hasOnly(['t', 'by', 'at'])
+          && r.t is string && r.t.size() > 0 && r.t.size() <= 300 && r.by is string && r.by.size() <= 60 && r.at is number;
+      }
+      allow read: if staff();
       allow create: if staff()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'room', 'roomName', 'kind', 'text', 'made', 'state', 'stateAt', 'by', 'replies'])
         && request.resource.data.uid == request.auth.uid
@@ -167,7 +176,8 @@ service cloud.firestore {
           && request.resource.data.by is string && request.resource.data.by.size() <= 60
           && request.resource.data.replies is list && request.resource.data.replies.size() <= 30)
         || (staff() && resource.data.uid == request.auth.uid && onlyChanges(['state', 'stateAt'])
-          && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled');
+          && resource.data.state != 'resolved' && request.resource.data.state == 'cancelled')
+        || (staff() && resource.data.state in ['open', 'seen', 'coming'] && onlyAddsReply());
     }
 
     // The activity log. Entries can be added but never changed or deleted, not even by a superadmin.

@@ -30,7 +30,7 @@ export function createStore({ page }) {
   const BEAT = 5 * 60000, BEATS_PER_HOUR = 40; // keeps 40 phones well inside the free daily limits
   let people = [], peopleState = 'off', stopPeople = null, clockGap = 0;
   let beatSent = '', beatBusy = false, beatOffUntil = 0, beatTimer = null, beats = [];
-  let helpDocs = [], helpState = 'off', stopHelp = null, helpBusy = false, extrasRetry = 0;
+  let helpDocs = [], helpState = 'off', stopHelp = null, helpAll = page === 'control', helpBusy = false, extrasRetry = 0;
   // The superadmin's locks and message. Rules published before superadmins existed refuse this
   // document, and then everything works with the two codes alone.
   let locks = cleanState(load(K.state, null)), locksOn = 'unknown', stopLocks = null, locksRetry = 0; // unknown, on or rules
@@ -377,19 +377,34 @@ export function createStore({ page }) {
   function listenHelp() {
     stopHelp?.();
     helpDocs = []; if (helpState !== 'rules') helpState = 'loading';
-    const all = fb.collection(db, 'events', eventId(), 'help');
-    stopHelp = fb.onSnapshot(page === 'control' ? all : fb.query(all, fb.where('uid', '==', uidNow)), (snap) => {
+    helpAll = true;
+    // Everyone in the team sees every request. Older rules show a volunteer only their own, so then the page
+    // keeps to those, and asks again every two minutes.
+    const every = fb.collection(db, 'events', eventId(), 'help');
+    let all = null, own = null, timer = 0;
+    const stop = stopHelp = () => { clearTimeout(timer); all?.(); own?.(); };
+    const show = (snap) => {
       helpDocs = snap.docs.map((d) => cleanHelp(d.id, d.data({ serverTimestamps: 'estimate' })));
       helpState = 'on';
       const have = new Set(helpDocs.map((x) => x.id)), left = outbox();
       if (left.some((x) => have.has(x.id))) saveOutbox(left.filter((x) => !have.has(x.id)));
       notify();
-    }, (e) => {
-      stopHelp = null;
-      helpState = String(e?.code).includes('permission-denied') ? 'rules' : 'off';
+    };
+    const denied = (e) => String(e?.code).includes('permission-denied');
+    const fail = (e) => {
+      stop(); stopHelp = null;
+      helpState = denied(e) ? 'rules' : 'off';
       extrasRetry = Date.now() + 60000; // new rules can take some minutes to arrive
       notify();
-    });
+    };
+    const openAll = () => {
+      all = fb.onSnapshot(every, (snap) => { own?.(); own = null; helpAll = true; show(snap); }, (e) => {
+        if (page === 'control' || !denied(e)) return fail(e);
+        helpAll = false; timer = setTimeout(openAll, 120000);
+        own ||= fb.onSnapshot(fb.query(every, fb.where('uid', '==', uidNow)), show, fail);
+      });
+    };
+    openAll();
   }
   async function sendHelp() {
     if (helpBusy || !db || !uidNow || !who().ok || out() || helpState === 'rules' || !navigator.onLine) return;
@@ -416,7 +431,7 @@ export function createStore({ page }) {
       if (!navigator.onLine) return false;
       await fb.runTransaction(db, async (t) => {
         const snap = await t.get(ref);
-        if (snap.exists()) t.update(ref, { ...change(snap.data()), stateAt: fb.serverTimestamp() });
+        if (snap.exists()) { const next = change(snap.data()); t.update(ref, next.state ? { ...next, stateAt: fb.serverTimestamp() } : next); }
       });
       return true;
     } catch { return false; }
@@ -783,6 +798,7 @@ export function createStore({ page }) {
     get setupUnsent() { return !!planUnsent(); },
     get who() { return who(); },
     get helpState() { return helpState; },
+    get helpAll() { return helpAll && helpState === 'on'; },
     get help() {
       const have = new Set(helpDocs.map((x) => x.id));
       return [...outbox().filter((x) => !have.has(x.id)).map((x) => cleanHelp(x.id, { ...x, state: x.sent ? 'open' : 'unsent' })), ...helpDocs].sort((a, b) => b.made - a.made);
@@ -801,6 +817,8 @@ export function createStore({ page }) {
       state, by: who().name || 'Control room',
       replies: reply ? [...(x.replies || []), { t: reply.slice(0, 300), by: who().name || 'Control room', at: Date.now() }].slice(-30) : x.replies || [],
     })),
+    // A reply leaves the state alone. Only the control room changes that.
+    replyHelp: (id, reply) => changeHelp(id, (x) => ({ replies: [...(x.replies || []), { t: reply.slice(0, 300), by: who().name || 'Unknown', at: Date.now() }] })),
     get uid() { return uidNow; },
     get people() { return people; },
     get peopleState() { return peopleState; },

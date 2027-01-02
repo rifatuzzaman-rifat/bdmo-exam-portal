@@ -190,6 +190,8 @@ The control room and the room report keep separate sign-ins. Each asks for its o
 ## Help requests
 A volunteer presses **Ask for help** and picks what they need or writes a message. The control room sees it at the top of every tab, with a sound that repeats every 30 seconds until someone marks it seen. They can reply, say help is on the way, and mark it resolved.
 
+**Everyone in the team sees every message and can reply to it**, under **Team messages** on the volunteer page. Only the control room can mark one seen, on the way or resolved. This needs the newest `firestore.rules`. With older rules a volunteer sees only their own, as before. The website and the rules can go online in any order.
+
 - A request made without internet says **Not sent** until it really reaches the server, then goes by itself.
 - The control room page must stay open. Click anywhere on it once, because browsers block sound until then.
 - Volunteers see the answer only while their page is open. The site cannot send a notification to a locked phone.
