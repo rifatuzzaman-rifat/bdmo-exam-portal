@@ -61,18 +61,25 @@ test('help requests', async () => {
   await assertSucceeds(request('v'));
   for (const bad of [{ uid: 'w' }, { kind: 'x' }, { text: 'x'.repeat(301) }, { state: 'resolved' }, { extra: 1 }, { replies: [1] }]) await assertFails(request('v', bad, 'h2'));
   await assertFails(request('stranger', {}, 'h3'));
-  await assertFails(getDoc(ref('w')));
-  await assertFails(getDocs(collection(as('w'), 'events/e/help')));
+  await assertSucceeds(getDoc(ref('w'))); await assertSucceeds(getDocs(collection(as('w'), 'events/e/help')));
+  await assertFails(getDoc(ref('stranger'))); await assertFails(getDocs(collection(as('stranger'), 'events/e/help'))); await assertFails(getDocs(collection(as(null), 'events/e/help')));
   await assertSucceeds(getDocs(query(collection(as('v'), 'events/e/help'), where('uid', '==', 'v'))));
-  await assertFails(getDocs(query(collection(as('w'), 'events/e/help'), where('uid', '==', 'v'))));
   await assertSucceeds(getDocs(collection(as('c'), 'events/e/help')));
   const now = { stateAt: serverTimestamp() };
-  await assertFails(updateDoc(ref('v'), { state: 'coming', ...now }));
+  for (const u of ['v', 'w']) for (const state of ['seen', 'coming', 'resolved']) { await assertFails(updateDoc(ref(u), { state, ...now })); await assertFails(updateDoc(ref(u), { state, by: u, replies: [{ t: 'x', by: u, at: 1 }], ...now })); }
   await assertFails(updateDoc(ref('w'), { state: 'cancelled', ...now }));
+  // Everyone can add one reply at the end, and change nothing else
+  const r1 = { t: 'I have 5', by: 'w', at: 1 }, r2 = { t: 'Thanks', by: 'v', at: 2 };
+  await assertFails(updateDoc(ref('stranger'), { replies: [r1] }));
+  for (const bad of [[], [r1, r2], [{ ...r1, t: '' }], [{ ...r1, t: 'x'.repeat(301) }], [{ ...r1, extra: 1 }], [{ t: 'x' }], ['x'], 'x']) await assertFails(updateDoc(ref('w'), { replies: bad }));
+  await assertFails(updateDoc(ref('w'), { replies: [r1], text: 'changed' }));
+  await assertSucceeds(updateDoc(ref('w'), { replies: [r1] })); await assertSucceeds(updateDoc(ref('v'), { replies: [r1, r2] }));
+  for (const bad of [[r1], [r2, r1], [r1, { ...r2, t: 'changed' }], [{ ...r1, t: 'changed' }, r2, r1], [r1, r2, r1, r1]]) await assertFails(updateDoc(ref('w'), { replies: bad }));
   await assertFails(updateDoc(ref('c'), { text: 'changed', state: 'seen', ...now }));
   await assertSucceeds(updateDoc(ref('c'), { state: 'coming', by: 'c', replies: [{ t: 'ok', by: 'c', at: 1 }], ...now }));
   await assertSucceeds(updateDoc(ref('v'), { state: 'cancelled', ...now }));
   await assertSucceeds(updateDoc(ref('c'), { state: 'resolved', by: 'c', ...now }));
+  await assertFails(updateDoc(ref('w'), { replies: [{ t: 'ok', by: 'c', at: 1 }, r1] })); // finished
   await assertFails(updateDoc(ref('v'), { state: 'cancelled', ...now }));
 });
 test('changing a code shuts out people with the old one', async () => {

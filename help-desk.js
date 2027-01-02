@@ -14,10 +14,13 @@ const STATE = {
 const isActive = (x) => ['unsent', 'open', 'seen', 'coming'].includes(x.state);
 const where = (x) => (x.room ? `Room ${esc(x.roomName || x.room)}` : 'No room');
 const replies = (x) => x.replies.map((r) => `<p class="reply"><b>${esc(r.by || 'Control room')}:</b> ${esc(r.t)} <small>${timeOf(r.at)}</small></p>`).join('');
+const replyBox = (x, text, wait) => `<form class="replybox" data-form="${x.id}"><input data-reply="${x.id}" data-keep="reply-${x.id}" maxlength="300" placeholder="Write a reply" aria-label="Reply to ${esc(x.name)}" value="${esc(text || '')}"><button ${wait}>Reply</button></form>`;
+const minutes = (x, store) => { const n = Math.max(0, Math.floor((Date.now() + store.clockGap - x.made) / 60000)); return n < 1 ? 'just now' : `${n} min ago`; };
 
 // ----- volunteer -----
 export function askHelp(el, dialog, store, currentRoom, { control = false } = {}) {
-  let kind = null, error = '', known = null;
+  let kind = null, error = '', known = null, teamOpen = null, lastRoom = null, note = '';
+  const drafts = {}, sending = new Set();
   const open = () => {
     kind = null; error = '';
     dialog.innerHTML = `<form class="ask-form"><div class="roomhead"><div><h2>Ask for help</h2></div><button type="button" data-close>Close</button></div>
@@ -26,7 +29,8 @@ export function askHelp(el, dialog, store, currentRoom, { control = false } = {}
       <p class="banner bad" data-urgent hidden>If it is an emergency, call 999 too. Do not wait for a reply here.</p>
       <label>Message <small>For example, how many. Do not write a student's name.</small><textarea name="text" rows="2" maxlength="300"></textarea></label>
       <p class="banner bad" data-error hidden></p>
-      <button class="primary big">Send to control room</button></form>`;
+      <p class="quiet">Everyone in the team sees this and can reply.</p>
+      <button class="primary big">Send</button></form>`;
     dialog.showModal();
   };
   // On input, not change: change also fires when Send is tapped, and would move the button from under the finger.
@@ -47,25 +51,49 @@ export function askHelp(el, dialog, store, currentRoom, { control = false } = {}
     const d = e.target.closest('button')?.dataset;
     if (!d) return;
     if ('ask' in d) open();
+    if ('team' in d) { teamOpen = !teamOpen; draw(); }
     if (d.cancel) store.cancelHelp(d.cancel).then((ok) => { if (!ok) alert('That did not send. Check the internet and try again.'); });
   });
-  return () => {
+  el.addEventListener('input', (e) => { if (e.target.dataset.reply) drafts[e.target.dataset.reply] = e.target.value; });
+  el.addEventListener('submit', async (e) => {
+    const id = e.target.dataset.form, t = (drafts[id] || '').trim();
+    e.preventDefault();
+    if (!t || sending.has(id)) return;
+    $('[data-reply]', e.target).blur(); // so the cleared box is not filled again with the old text
+    note = ''; sending.add(id); draw();
+    const ok = await store.replyHelp(id, t);
+    sending.delete(id);
+    if (ok) delete drafts[id]; else note = 'Your reply did not send. Check the internet and try again.';
+    draw();
+  });
+  const draw = () => {
     const usable = store.configured && store.open && store.helpState !== 'rules';
     el.hidden = !usable;
     if (!usable) return;
-    const all = store.help, now = Date.now() + store.clockGap;
+    const now = Date.now() + store.clockGap, mine = (x) => !x.uid || x.uid === store.uid;
+    const all = store.help.filter(mine), team = control ? [] : store.help.filter((x) => !mine(x));
     // The control room follows its own requests in the list at the top, so only unsent ones show here.
     const show = control ? all.filter((x) => x.state === 'unsent') : all.filter((x) => isActive(x) || (x.state === 'resolved' && now - x.stateAt < 20 * 60000));
     // Buzz when the control room answers, in case the phone is in a pocket with the page open.
-    const answers = JSON.stringify(all.map((x) => [x.id, x.state, x.replies.length]).filter((x) => x[1] !== 'unsent' && x[1] !== 'open'));
+    const answers = JSON.stringify(all.map((x) => [x.id, x.state, x.replies.filter((r) => r.by !== store.who.name).length]).filter((x) => x[1] !== 'unsent' && (x[1] !== 'open' || x[2])));
     if (!control && known !== null && answers !== known) navigator.vibrate?.([200, 100, 200]);
     known = answers;
-    paint(el, `<button class="helpbtn" data-ask>Ask for help</button>
+    // While a room is open the team's messages stay on one line, so that new ones never move the number boxes.
+    const room = currentRoom() || '';
+    if (room !== lastRoom) { lastRoom = room; teamOpen = !room; }
+    const live = team.filter(isActive), over = team.filter((x) => !isActive(x)).sort((a, b) => b.stateAt - a.stateAt);
+    const box = (x) => (store.helpAll && x.state !== 'unsent' ? (x.replies.length < 30 ? replyBox(x, drafts[x.id], sending.has(x.id) ? 'disabled aria-busy="true"' : '') : '<p class="quiet">This message is full. Send a new one.</p>') : '');
+    const item = (x) => `<div class="request ${x.state} ${x.kind === 'medical' ? 'urgent' : ''}" data-in="${x.id}"><div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${esc(x.name)}, ${isActive(x) ? minutes(x, store) : timeOf(x.made)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}
+      <p class="state ${STATE[x.state][0]}">${x.state === 'open' ? 'Waiting for the control room' : STATE[x.state][1]}${x.by && x.state !== 'open' ? ` <small>${esc(x.by)}, ${timeOf(x.stateAt)}</small>` : ''}</p>${replies(x)}${isActive(x) ? box(x) : ''}</div>`;
+    const list = control || !store.helpAll ? '' : `<div class="card team-help"><button class="link" data-team aria-expanded="${teamOpen}"><b>Team messages</b><span class="pill ${live.length ? 'warn' : ''}">${live.length} open</span><small>${teamOpen ? 'Hide' : 'Show'}</small></button>
+      ${teamOpen ? `${live.length ? '' : '<p class="quiet">Nobody else is waiting for help.</p>'}${live.map(item).join('')}${over.length ? `<details><summary>${over.length} finished</summary>${over.map(item).join('')}</details>` : ''}` : ''}</div>`;
+    paint(el, `<button class="helpbtn" data-ask>Ask for help</button>${note ? `<p class="banner bad">${note}</p>` : ''}
       ${show.map((x) => `<div class="card request ${x.state}" data-in="${x.id}"><div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${timeOf(x.made)}</small></div>
         ${x.text ? `<p>${esc(x.text)}</p>` : ''}<p class="state ${STATE[x.state][0]}" data-live="${x.id}">${STATE[x.state][1]}${x.by && x.state !== 'open' ? ` <small>${esc(x.by)}, ${timeOf(x.stateAt)}</small>` : ''}</p>${replies(x)}
         ${x.state === 'unsent' ? '<p class="quiet">It will send by itself when the internet returns. If you cannot wait, send someone to the control room.</p>' : ''}
-        ${isActive(x) ? `<button class="link" data-cancel="${x.id}">I no longer need this</button>` : ''}</div>`).join('')}`);
+        ${isActive(x) ? `${control ? '' : box(x)}<button class="link" data-cancel="${x.id}">I no longer need this</button>` : ''}</div>`).join('')}${list}`);
   };
+  return draw;
 }
 
 // ----- control room -----
@@ -118,8 +146,7 @@ export function helpDesk(el, store) {
     if ('sound' in d) { sound = !sound; if (sound) ring(); draw(); }
     if (d.set) act(d.id, d.set);
   });
-  const ago = (x) => { const n = Math.max(0, Math.floor((Date.now() + store.clockGap - x.made) / 60000)); return n < 1 ? 'just now' : `${n} min ago`; };
-  const head = (x) => `<div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${esc(x.name)}, ${isActive(x) ? ago(x) : timeOf(x.made)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}`;
+  const head = (x) => `<div class="cardhead"><b>${HELP_KINDS[x.kind]}</b><small>${where(x)}, ${esc(x.name)}, ${isActive(x) ? minutes(x, store) : timeOf(x.made)}</small></div>${x.text ? `<p>${esc(x.text)}</p>` : ''}`;
   const wait = (x, what) => (sending.has(x.id) ? `disabled ${sending.get(x.id) === what ? 'aria-busy="true"' : ''}` : '');
   function draw() {
     if (!store.configured || store.helpState === 'off' || !store.open) { el.hidden = true; return; }
@@ -134,7 +161,7 @@ export function helpDesk(el, store) {
       ${active.map((x) => `<div class="request ${x.state} ${x.kind === 'medical' ? 'urgent' : ''}" data-in="${x.id}">${head(x)}
         ${x.state === 'open' ? '' : `<p class="state ${STATE[x.state][0]}">${x.state === 'seen' ? 'Seen' : 'Help is on the way'} <small>${esc(x.by)}, ${timeOf(x.stateAt)}</small></p>`}${replies(x)}
         <div class="row">${x.state === 'open' ? `<button data-set="seen" data-id="${x.id}" ${wait(x, 'seen')}>Seen</button>` : ''}${x.state === 'coming' ? '' : `<button class="primary" data-set="coming" data-id="${x.id}" ${wait(x, 'coming')}>Help is on the way</button>`}<button data-set="resolved" data-id="${x.id}" ${wait(x, 'resolved')}>Mark resolved</button></div>
-        <form class="replybox" data-form="${x.id}"><input data-reply="${x.id}" data-keep="reply-${x.id}" maxlength="300" placeholder="Write a reply" aria-label="Reply to ${esc(x.name)}" value="${esc(drafts[x.id] || '')}"><button ${wait(x, 'reply')}>Reply</button></form></div>`).join('')}
+        ${replyBox(x, drafts[x.id], wait(x, 'reply'))}</div>`).join('')}
       ${done.length ? `<details><summary>${done.length} finished</summary>${done.map((x) => `<div class="request">${head(x)}${replies(x)}<p class="quiet">${STATE[x.state][1]}, ${timeOf(x.stateAt)}${x.state === 'resolved' ? ` by ${esc(x.by)} <button class="link" data-set="seen" data-id="${x.id}" ${wait(x, 'seen')}>Open again</button>` : ''}</p></div>`).join('')}</details>` : ''}</div>`);
     check();
   }

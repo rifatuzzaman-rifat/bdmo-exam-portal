@@ -188,6 +188,7 @@ button.roombtn { justify-items: start; text-align: left; font-weight: 400; min-h
 .request .link { justify-self: start; }
 .desk .request { border-top: 1px solid var(--line); padding-top: 14px; } .desk.ringing { outline: 3px solid var(--J); } .desk .request.open { background: var(--amber-soft); border: 0; border-radius: 12px; padding: 14px; } .desk .request.open.urgent { background: var(--red-soft); }
 .replybox { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; max-width: 640px; } .desk details .request { margin-top: 10px; }
+.team-help { display: grid; gap: 14px; } .team-help > .link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; text-align: left; text-decoration: none; } .team-help > .link small { margin-left: auto; } .team-help .request { border-top: 1px solid var(--line); padding-top: 14px; } .team-help .urgent .cardhead b { color: var(--red); }
 .ask-form { display: grid; gap: 16px; } .ask-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } .ask-form legend { font-weight: 600; padding: 0 0 6px; }
 .stacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
 .stacks label { background: var(--ground); border-radius: 12px; padding: 8px 8px 4px; display: grid; gap: 4px; text-align: center; min-width: 0; } .stacks span { font-size: .95rem; } .stacks small { min-height: 1.3em; line-height: 1.3; } .stacks .go { background: var(--good-soft); }

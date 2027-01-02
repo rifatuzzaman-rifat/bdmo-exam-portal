@@ -64,7 +64,7 @@ function route() {
 const draw = redraw(() => {
   if (!store.setup) return;
   $('#loading')?.remove();
-  drawJoin(); drawHelp(); route(); drawStatus(store, remind());
+  drawJoin(); route(); drawHelp(); drawStatus(store, remind());
   if (!store.open) $('dialog#ask').close();
   $('#rooms').hidden = !store.open || !!editor.id;
   if (!$('#rooms').hidden) drawRooms();
